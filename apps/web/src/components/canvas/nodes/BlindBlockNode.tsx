@@ -18,6 +18,7 @@ export const BlindBlockNodeComponent: React.FC<BlindBlockNodeProps> = ({ data })
   const { t } = useTranslation()
   const { block, groupAddresses, onAction, onDelete } = data
   const position = block.state?.position ?? 0
+  const slatAngle = block.state?.blade_position ?? block.state?.slat ?? 45
 
   const getGa = (pinId: string) => {
     // 1. Direct match by origin_pin_name
@@ -108,7 +109,7 @@ export const BlindBlockNodeComponent: React.FC<BlindBlockNodeProps> = ({ data })
               style={{ height: `${position}%` }}
             />
             <div className="z-10 text-[9px] text-center text-slate-400 font-mono">
-              {position === 0 ? t('nodes.blind.opened') : position === 100 ? t('nodes.blind.closed') : `${position}% ${t('nodes.blind.shaded')}`}
+              {position === 0 ? t('nodes.blind.opened') : position === 100 ? t('nodes.blind.closed') : t('nodes.blind.shaded', { pos: position })}
             </div>
           </div>
 
@@ -140,7 +141,7 @@ export const BlindBlockNodeComponent: React.FC<BlindBlockNodeProps> = ({ data })
 
         <div className="flex items-center justify-between pt-1 border-t border-slate-800/80 text-[11px] text-slate-400 font-mono">
           <span>DPT 1.008 / 1.010 / 5.001</span>
-          <span className="text-teal-400">{t('nodes.blind.slat')}: 45°</span>
+          <span className="text-teal-400">{t('nodes.blind.slat', { angle: slatAngle })}</span>
         </div>
       </div>
 

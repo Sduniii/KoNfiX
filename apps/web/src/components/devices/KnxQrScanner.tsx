@@ -29,61 +29,24 @@ export const KnxQrScanner: React.FC<KnxQrScannerProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const streamRef = useRef<MediaStream | null>(null)
 
-  const [stream, setStream] = useState<MediaStream | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment')
   const [isScanning, setIsScanning] = useState(false)
   const [successResult, setSuccessResult] = useState<KnxCertificateQrResult | null>(null)
 
-  // Start Camera Stream
-  const startCamera = useCallback(async () => {
-    setError(null)
-    setSuccessResult(null)
-
-    if (stream) {
-      stream.getTracks().forEach((track) => track.stop())
-    }
-
-    try {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        throw new Error('Kamera-Zugriff wird von diesem Browser nicht unterstützt.')
-      }
-
-      const newStream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: facingMode },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
-        audio: false,
-      })
-
-      setStream(newStream)
-      if (videoRef.current) {
-        videoRef.current.srcObject = newStream
-        await videoRef.current.play().catch(() => {})
-      }
-      setIsScanning(true)
-    } catch (err: any) {
-      console.warn('Camera access failed:', err)
-      setError(
-        err.name === 'NotAllowedError'
-          ? 'Kamerazugriff wurde im Browser verweigert. Bitte Berechtigung erteilen.'
-          : err.message || 'Kamera konnte nicht initialisiert werden.'
-      )
-      setIsScanning(false)
-    }
-  }, [facingMode])
-
-  // Stop Camera Stream
+  // Stop Camera Stream (dependency-free via ref)
   const stopCamera = useCallback(() => {
-    if (stream) {
-      stream.getTracks().forEach((track) => track.stop())
-      setStream(null)
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop())
+      streamRef.current = null
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null
     }
     setIsScanning(false)
-  }, [stream])
+  }, [])
 
   // Toggle between environment (back) and user (front)
   const handleToggleFacingMode = () => {
@@ -92,15 +55,63 @@ export const KnxQrScanner: React.FC<KnxQrScannerProps> = ({
 
   // Effect to manage stream lifecycle
   useEffect(() => {
-    if (isOpen) {
-      startCamera()
-    } else {
+    if (!isOpen) {
       stopCamera()
+      return
     }
+
+    let cancelled = false
+    setError(null)
+    setSuccessResult(null)
+    stopCamera()
+
+    const start = async () => {
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error('Kamera-Zugriff wird von diesem Browser nicht unterstützt.')
+        }
+
+        const newStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: facingMode },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        })
+
+        if (cancelled) {
+          newStream.getTracks().forEach((track) => track.stop())
+          return
+        }
+
+        streamRef.current = newStream
+        if (videoRef.current) {
+          videoRef.current.srcObject = newStream
+          await videoRef.current.play().catch(() => {})
+        }
+        if (!cancelled) {
+          setIsScanning(true)
+        }
+      } catch (err: any) {
+        if (cancelled) return
+        console.warn('Camera access failed:', err)
+        setError(
+          err.name === 'NotAllowedError'
+            ? 'Kamerazugriff wurde im Browser verweigert. Bitte Berechtigung erteilen.'
+            : err.message || 'Kamera konnte nicht initialisiert werden.'
+        )
+        setIsScanning(false)
+      }
+    }
+
+    start()
+
     return () => {
+      cancelled = true
       stopCamera()
     }
-  }, [isOpen, startCamera, stopCamera])
+  }, [isOpen, facingMode, stopCamera])
 
   // Audio confirmation beep
   const playBeep = () => {

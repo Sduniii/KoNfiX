@@ -38,4 +38,5 @@ Thumbs.db
 # Temporary images & logs
 crop*.png
 *.log
+logs/
 proj-tmp/

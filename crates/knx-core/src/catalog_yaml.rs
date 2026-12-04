@@ -274,6 +274,7 @@ pub fn parse_konfix_device_yaml(yaml_str: &str) -> Result<CatalogProduct, String
                 group_address_ids: Vec::new(),
                 group_addresses: Vec::new(),
                 depends_on,
+                dynamic_variants: Vec::new(),
             });
         }
     }
@@ -450,7 +451,7 @@ assign_rules:
         assert_eq!(product.communication_objects[0].dpt, "1.001");
         assert_eq!(product.communication_objects[0].function_text, "Schalten Ein/Aus");
         assert_eq!(product.communication_objects[1].dpt, "1.001");
-        assert_eq!(product.communication_objects[1].flags.read, true);
+        assert!(product.communication_objects[1].flags.read);
         assert_eq!(product.parameters.len(), 1);
         assert_eq!(product.parameters[0].enum_options.len(), 2);
         assert_eq!(product.assign_rules.len(), 1);

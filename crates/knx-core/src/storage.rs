@@ -2,7 +2,7 @@ use crate::model::Project;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use tracing::{error, info, warn};
 
@@ -98,10 +98,26 @@ pub fn sanitize_project_name(raw: &str) -> Result<String, String> {
     }
 
     let mut result = cleaned.to_string();
-    if result.len() > 100 {
-        result.truncate(100);
+    if result.chars().count() > 100 {
+        result = result.chars().take(100).collect();
     }
     Ok(result)
+}
+
+/// Atomically writes `data` to `path` by writing a temporary sibling file and renaming it.
+fn atomic_write(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("konfix");
+    let tmp_path = parent.join(format!(".{}.tmp.{}", file_name, uuid::Uuid::new_v4()));
+    fs::write(&tmp_path, data)?;
+    if let Err(e) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e);
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -243,7 +259,7 @@ impl StorageManager {
         let data_dir = PathBuf::from(&s.data_dir);
         let settings_file = data_dir.join("settings.json");
         let json = serde_json::to_string_pretty(&s).map_err(|e| e.to_string())?;
-        fs::write(&settings_file, json).map_err(|e| e.to_string())?;
+        atomic_write(&settings_file, json.as_bytes()).map_err(|e| e.to_string())?;
 
         #[cfg(unix)]
         {
@@ -266,6 +282,9 @@ impl StorageManager {
         }
 
         let new_path = PathBuf::from(trimmed);
+        if new_path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+            return Err("Verzeichnispfad darf keine '..'-Traversal-Segmente enthalten".to_string());
+        }
 
         // Security check: Block critical operating system root directories
         let forbidden_roots = [
@@ -447,6 +466,58 @@ impl StorageManager {
         Ok(list)
     }
 
+    /// Determines if a new backup should be created based on a minimum time interval (in seconds)
+    fn should_create_backup(backups_dir: &Path, name: &str, min_interval_secs: u64) -> bool {
+        if let Ok(entries) = fs::read_dir(backups_dir) {
+            let prefix = format!("{}_", name);
+            let mut latest_mtime: Option<std::time::SystemTime> = None;
+            for entry in entries.flatten() {
+                let fname = entry.file_name();
+                let fname_str = fname.to_string_lossy();
+                if fname_str.starts_with(&prefix) && fname_str.ends_with(".bak") {
+                    if let Ok(meta) = entry.metadata() {
+                        if let Ok(modified) = meta.modified() {
+                            if latest_mtime.is_none() || Some(modified) > latest_mtime {
+                                latest_mtime = Some(modified);
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(t) = latest_mtime {
+                if let Ok(elapsed) = t.elapsed() {
+                    return elapsed.as_secs() >= min_interval_secs;
+                }
+            }
+        }
+        true
+    }
+
+    /// Keeps at most `max_keep` backups for a given project, deleting older ones
+    fn prune_backups(backups_dir: &Path, name: &str, max_keep: usize) {
+        if let Ok(entries) = fs::read_dir(backups_dir) {
+            let prefix = format!("{}_", name);
+            let mut backups: Vec<(PathBuf, std::time::SystemTime)> = Vec::new();
+            for entry in entries.flatten() {
+                let p = entry.path();
+                let fname = entry.file_name();
+                let fname_str = fname.to_string_lossy();
+                if fname_str.starts_with(&prefix) && fname_str.ends_with(".bak") {
+                    let mtime = entry.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+                    backups.push((p, mtime));
+                }
+            }
+            // Sort ascending by modification time (oldest first)
+            backups.sort_by_key(|b| b.1);
+            if backups.len() > max_keep {
+                let to_remove = backups.len() - max_keep;
+                for (path, _) in backups.into_iter().take(to_remove) {
+                    let _ = fs::remove_file(path);
+                }
+            }
+        }
+    }
+
     /// Saves the project to `<data_dir>/projects/<name>.konfix`
     pub async fn save_project(&self, project: &Project, custom_name: Option<&str>) -> Result<ProjectMetadata, String> {
         let data_dir = {
@@ -462,30 +533,61 @@ impl StorageManager {
         let name = sanitize_project_name(raw_name).unwrap_or_else(|_| "default".to_string());
 
         let file_path = projects_dir.join(format!("{}.konfix", name));
+        let target_asset_path = projects_dir.join(format!("{}.assets.zip", name));
+        let fallback_assets = if !target_asset_path.exists() {
+            self.load_project_assets_sync(&project.name)
+        } else {
+            None
+        };
 
-        // Create backup if previous file existed
-        if file_path.exists() {
-            let timestamp = Utc::now().format("%Y%m%d_%H%M%S");
-            let backup_path = backups_dir.join(format!("{}_{}.bak", name, timestamp));
-            let _ = fs::copy(&file_path, backup_path);
-        }
+        let ga_count = project.group_addresses.len();
+        let device_count = project.devices.len();
+        let block_count = project.blocks.len();
+        let room_count = project.rooms.len();
 
-        // Serialize project
         let mut proj_to_save = project.clone();
         if let Some(cn) = custom_name {
             proj_to_save.name = cn.to_string();
         }
 
-        let json = serde_json::to_string_pretty(&proj_to_save).map_err(|e| e.to_string())?;
-        fs::write(&file_path, json).map_err(|e| format!("Fehler beim Schreiben von {}: {}", file_path.display(), e))?;
+        let name_for_blocking = name.clone();
+        let (file_path_str, modified_at, size_bytes) = tokio::task::spawn_blocking(move || -> Result<(String, String, u64), String> {
+            fs::create_dir_all(&projects_dir).map_err(|e| e.to_string())?;
+            fs::create_dir_all(&backups_dir).map_err(|e| e.to_string())?;
 
-        // Ensure target asset bundle exists if source project had assets
-        let target_asset_path = projects_dir.join(format!("{}.assets.zip", name));
-        if !target_asset_path.exists() {
-            if let Some(source_assets) = self.load_project_assets_sync(&project.name) {
-                let _ = fs::write(&target_asset_path, source_assets);
+            // Create backup if previous file existed and at least 15 minutes have passed since the last backup
+            if file_path.exists() && Self::should_create_backup(&backups_dir, &name_for_blocking, 900) {
+                let timestamp = Utc::now().format("%Y%m%d_%H%M%S");
+                let backup_path = backups_dir.join(format!("{}_{}.bak", name_for_blocking, timestamp));
+                let _ = fs::copy(&file_path, backup_path);
+                Self::prune_backups(&backups_dir, &name_for_blocking, 10);
             }
-        }
+
+            // Serialize project (compact JSON for fast I/O and minimal storage footprint)
+            let json_bytes = serde_json::to_vec(&proj_to_save).map_err(|e| e.to_string())?;
+            atomic_write(&file_path, &json_bytes)
+                .map_err(|e| format!("Fehler beim Schreiben von {}: {}", file_path.display(), e))?;
+
+            if let Some(source_assets) = fallback_assets {
+                if !target_asset_path.exists() {
+                    let _ = fs::write(&target_asset_path, source_assets);
+                }
+            }
+
+            let meta = fs::metadata(&file_path).map_err(|e| e.to_string())?;
+            let modified_at = meta
+                .modified()
+                .ok()
+                .map(|t| {
+                    let dt: DateTime<Utc> = t.into();
+                    dt.to_rfc3339()
+                })
+                .unwrap_or_else(|| Utc::now().to_rfc3339());
+
+            Ok((file_path.to_string_lossy().to_string(), modified_at, meta.len()))
+        })
+        .await
+        .map_err(|e| format!("Save task panicked: {}", e))??;
 
         // Update active project name
         {
@@ -494,28 +596,19 @@ impl StorageManager {
         }
         let _ = self.persist_settings().await;
 
-        let meta = fs::metadata(&file_path).map_err(|e| e.to_string())?;
-        let modified_at = meta
-            .modified()
-            .ok()
-            .map(|t| {
-                let dt: DateTime<Utc> = t.into();
-                dt.to_rfc3339()
-            })
-            .unwrap_or_else(|| Utc::now().to_rfc3339());
+        info!("Saved project to {}", file_path_str);
 
-        info!("Saved project to {}", file_path.display());
-
+        let filename = format!("{}.konfix", name);
         Ok(ProjectMetadata {
             name,
-            filename: format!("{}.konfix", project.name),
-            path: file_path.to_string_lossy().to_string(),
+            filename,
+            path: file_path_str,
             modified_at,
-            size_bytes: meta.len(),
-            ga_count: project.group_addresses.len(),
-            device_count: project.devices.len(),
-            block_count: project.blocks.len(),
-            room_count: project.rooms.len(),
+            size_bytes,
+            ga_count,
+            device_count,
+            block_count,
+            room_count,
         })
     }
 
@@ -621,6 +714,32 @@ impl StorageManager {
         if params_synced > 0 {
             info!("Auto-synchronized {} parameters across project devices for '{}'", params_synced, project.name);
             let _ = self.save_project(&project, Some(&safe_name)).await;
+        }
+
+        // Auto-enrich dynamic KO variants and modular channel KOs from project assets if missing or collapsed
+        let needs_dynamic_ko_enrichment = project.devices.iter().any(|d| {
+            (!d.communication_objects.is_empty()
+                && d.communication_objects.iter().all(|k| k.dynamic_variants.is_empty()))
+                || (d.channels.len() >= 4
+                    && d.communication_objects.iter().any(|k| k.number <= 40 && k.group_addresses.len() >= 4))
+                || (d.channels.len() >= 2
+                    && d.channels.iter().all(|c| c.room_id == d.room_id)
+                    && d.channels.iter().any(|c| c.name.starts_with("HK")))
+                || d.communication_objects.iter().any(|k| k.object_text == "Kanal" || k.function_text == "Eingang Stellwert")
+        });
+        if needs_dynamic_ko_enrichment {
+            if let Some(assets_bytes) = self.load_project_assets_sync(&project.name) {
+                let enriched = crate::ets_import::enrich_project_from_assets_zip(&mut project, &assets_bytes);
+                if enriched > 0 {
+                    info!("Auto-enriched {} dynamic KO variants from assets for '{}'", enriched, project.name);
+                    let _ = self.save_project(&project, Some(&safe_name)).await;
+                }
+            }
+        }
+
+        // Always resolve dynamic KO texts and DPTs according to current device parameters
+        for dev in &mut project.devices {
+            crate::model::resolve_device_dynamic_kos(dev);
         }
 
         // Update active project
@@ -743,7 +862,7 @@ impl StorageManager {
         let view_path = views_dir.join(format!("{}.view.json", safe_name));
 
         let json = serde_json::to_string_pretty(&view_data).map_err(|e| e.to_string())?;
-        fs::write(view_path, json).map_err(|e| e.to_string())?;
+        atomic_write(&view_path, json.as_bytes()).map_err(|e| e.to_string())?;
         Ok(())
     }
 
@@ -903,9 +1022,11 @@ mod tests {
     #[tokio::test]
     async fn test_storage_settings_with_signing_key() {
         let temp_dir = std::env::temp_dir().join(format!("konfix_test_settings_{}", uuid::Uuid::new_v4()));
-        let mut settings = StorageSettings::default();
-        settings.data_dir = temp_dir.to_string_lossy().to_string();
-        settings.signing_key = Some("TEST_SIGNING_KEY_12345".to_string());
+        let settings = StorageSettings {
+            data_dir: temp_dir.to_string_lossy().to_string(),
+            signing_key: Some("TEST_SIGNING_KEY_12345".to_string()),
+            ..Default::default()
+        };
 
         let mgr = StorageManager {
             settings: std::sync::Arc::new(std::sync::RwLock::new(settings)),
@@ -958,6 +1079,95 @@ mod tests {
         assert_eq!(loaded.online_catalog_url, "https://db.konfix.sduni.de");
 
         let _ = std::fs::remove_dir_all(temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_local_project_dynamic_ko_resolution() {
+        let Ok(proj_name) = std::env::var("KONFIX_TEST_PROJECT_NAME") else {
+            return;
+        };
+        let home = std::env::var("HOME").unwrap_or_default();
+        let proj_path = std::path::PathBuf::from(home)
+            .join(".konfix/projects")
+            .join(format!("{}.konfix", proj_name));
+        if !proj_path.exists() {
+            return;
+        }
+
+        let storage = StorageManager::new();
+        let proj = storage.load_project(&proj_name).await.expect("load local project");
+        let dev = proj.devices.iter().find(|d| d.individual_address == "1.1.12").expect("1.1.12 must exist");
+        let ko0 = dev.communication_objects.iter().find(|k| k.number == 0).expect("KO 0 must exist");
+        println!("Loaded 1.1.12 KO 0 function_text: {}", ko0.function_text);
+        println!("Loaded 1.1.12 KO 0 dpt: {}", ko0.dpt);
+        assert_eq!(ko0.function_text, "Sollwertverschiebung");
+        assert_eq!(ko0.dpt, "9.002");
+        assert_eq!(ko0.object_size, "2 Bytes");
+
+        let ko10 = dev.communication_objects.iter().find(|k| k.number == 10).expect("KO 10 must exist");
+        println!("Loaded 1.1.12 KO 10 function_text: {}", ko10.function_text);
+        println!("Loaded 1.1.12 KO 10 dpt: {}", ko10.dpt);
+        assert_eq!(ko10.function_text, "Betriebsartvorwahl (HVAC-Mode)");
+        assert_eq!(ko10.dpt, "20.102");
+
+        // Verify 1.1.2 AKH-0800.03 Heizungsaktor 8-fach modular channel expansion & migration
+        let dev2 = proj.devices.iter().find(|d| d.individual_address == "1.1.2").expect("1.1.2 must exist");
+        let ko1 = dev2.communication_objects.iter().find(|k| k.number == 1).expect("KO 1 must exist");
+        assert_eq!(ko1.group_addresses, vec!["3/0/12".to_string()], "KO #1 must only hold Kanal A GA 3/0/12");
+        assert_eq!(ko1.dpt, "9.001");
+        assert!(ko1.object_text.starts_with("Kanal A:"), "KO #1 object_text must start with Kanal A: (got {})", ko1.object_text);
+
+        let ko41 = dev2.communication_objects.iter().find(|k| k.number == 41).expect("KO 41 (Kanal B) must exist");
+        assert_eq!(ko41.group_addresses, vec!["3/0/0".to_string()], "KO #41 must hold Kanal B GA 3/0/0");
+        assert_eq!(ko41.function_text, "Temperaturwert empfangen");
+        assert_eq!(ko41.dpt, "9.001");
+
+        let ko241 = dev2.communication_objects.iter().find(|k| k.number == 241).expect("KO 241 (Kanal G) must exist");
+        assert!(ko241.group_addresses.is_empty(), "KO #241 must have 3/0/72 unlinked because wire was deleted");
+
+        let ko108 = dev.communication_objects.iter().find(|k| k.number == 108).expect("1.1.12 KO 108 must exist");
+        assert!(ko108.group_addresses.is_empty(), "1.1.12 KO #108 must have 3/0/72 unlinked");
+    }
+
+    #[tokio::test]
+    async fn test_backup_rate_limiting_and_pruning() {
+        let temp_dir = std::env::temp_dir().join(format!("konfix_test_backups_{}", uuid::Uuid::new_v4()));
+        let backups_dir = temp_dir.join("backups");
+        fs::create_dir_all(&backups_dir).unwrap();
+
+        let proj_name = "test_proj";
+
+        // Initial check: should create backup because none exists
+        assert!(StorageManager::should_create_backup(&backups_dir, proj_name, 60));
+
+        // Create 15 dummy backup files
+        for i in 0..15 {
+            let p = backups_dir.join(format!("{}_{:02}.bak", proj_name, i));
+            fs::write(&p, b"dummy").unwrap();
+        }
+
+        // Verify pruning keeps at most 10
+        StorageManager::prune_backups(&backups_dir, proj_name, 10);
+
+        let remaining = fs::read_dir(&backups_dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with(proj_name))
+            .count();
+        assert_eq!(remaining, 10);
+
+        // Immediate check with 60s minimum interval: should be false
+        assert!(!StorageManager::should_create_backup(&backups_dir, proj_name, 60));
+
+        let _ = fs::remove_dir_all(temp_dir);
+    }
+
+    #[test]
+    fn test_sanitize_project_name_multibyte_utf8_no_panic() {
+        let long_german = "ä".repeat(120);
+        let sanitized = sanitize_project_name(&long_german).expect("Must sanitize UTF-8 cleanly");
+        assert_eq!(sanitized.chars().count(), 100);
+        assert!(sanitized.chars().all(|c| c == 'ä'));
     }
 }
 

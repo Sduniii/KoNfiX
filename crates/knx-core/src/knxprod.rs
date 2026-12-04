@@ -463,6 +463,8 @@ pub struct ParsedComObjectRef {
     pub ref_id: String,
     pub text: Option<String>,
     pub function_text: Option<String>,
+    pub dpt: Option<String>,
+    pub object_size: Option<String>,
 }
 
 pub type ParsedAppProgram = (
@@ -496,6 +498,16 @@ pub fn parse_app_program_xml(xml: &str) -> ParsedAppProgram {
     let mut current_lang_prio: u8 = 0;
     let mut current_tr_ref = String::new();
     let mut current_pt_id = String::new();
+
+    #[derive(Clone, Default)]
+    struct RawModuleInstance {
+        id: String,
+        ref_id: String,
+        args: HashMap<String, String>,
+    }
+    let mut module_arg_names: HashMap<String, String> = HashMap::new(); // arg_id -> arg_name (e.g. ChNo, ObjNumberBase)
+    let mut module_instances: Vec<RawModuleInstance> = Vec::new();
+    let mut current_module: Option<RawModuleInstance> = None;
 
     let mut buf = Vec::new();
     loop {
@@ -683,6 +695,8 @@ pub fn parse_app_program_xml(xml: &str) -> ParsedAppProgram {
                         let mut cor_ref = String::new();
                         let mut cor_text = None;
                         let mut cor_func = None;
+                        let mut cor_dpt = None;
+                        let mut cor_size = None;
                         for attr in e.attributes().flatten() {
                             match attr.key.as_ref() {
                                 b"Id" => cor_id = String::from_utf8_lossy(&attr.value).to_string(),
@@ -699,6 +713,19 @@ pub fn parse_app_program_xml(xml: &str) -> ParsedAppProgram {
                                         cor_func = Some(s);
                                     }
                                 }
+                                b"DatapointType" => {
+                                    let raw_dpt = String::from_utf8_lossy(&attr.value);
+                                    let formatted = format_knxprod_dpt(&raw_dpt);
+                                    if !formatted.is_empty() {
+                                        cor_dpt = Some(formatted);
+                                    }
+                                }
+                                b"ObjectSize" => {
+                                    let s = String::from_utf8_lossy(&attr.value).to_string();
+                                    if !s.is_empty() {
+                                        cor_size = Some(s);
+                                    }
+                                }
                                 _ => {}
                             }
                         }
@@ -710,8 +737,58 @@ pub fn parse_app_program_xml(xml: &str) -> ParsedAppProgram {
                                     ref_id: cor_ref,
                                     text: cor_text,
                                     function_text: cor_func,
+                                    dpt: cor_dpt,
+                                    object_size: cor_size,
                                 },
                             );
+                        }
+                    }
+                    "Argument" => {
+                        let mut arg_id = String::new();
+                        let mut arg_name = String::new();
+                        for attr in e.attributes().flatten() {
+                            match attr.key.as_ref() {
+                                b"Id" => arg_id = String::from_utf8_lossy(&attr.value).to_string(),
+                                b"Name" => arg_name = String::from_utf8_lossy(&attr.value).to_string(),
+                                _ => {}
+                            }
+                        }
+                        if !arg_id.is_empty() && !arg_name.is_empty() {
+                            module_arg_names.insert(arg_id, arg_name);
+                        }
+                    }
+                    "Module" => {
+                        let mut m_id = String::new();
+                        let mut m_ref = String::new();
+                        for attr in e.attributes().flatten() {
+                            match attr.key.as_ref() {
+                                b"Id" => m_id = String::from_utf8_lossy(&attr.value).to_string(),
+                                b"RefId" => m_ref = String::from_utf8_lossy(&attr.value).to_string(),
+                                _ => {}
+                            }
+                        }
+                        if !m_id.is_empty() && !m_ref.is_empty() {
+                            current_module = Some(RawModuleInstance {
+                                id: m_id,
+                                ref_id: m_ref,
+                                args: HashMap::new(),
+                            });
+                        }
+                    }
+                    "NumericArg" | "TextArg" => {
+                        if let Some(ref mut cur_mod) = current_module {
+                            let mut ref_id = String::new();
+                            let mut val = String::new();
+                            for attr in e.attributes().flatten() {
+                                match attr.key.as_ref() {
+                                    b"RefId" => ref_id = String::from_utf8_lossy(&attr.value).to_string(),
+                                    b"Value" => val = String::from_utf8_lossy(&attr.value).to_string(),
+                                    _ => {}
+                                }
+                            }
+                            if !ref_id.is_empty() {
+                                cur_mod.args.insert(ref_id, val);
+                            }
                         }
                     }
                     _ => {}
@@ -722,6 +799,13 @@ pub fn parse_app_program_xml(xml: &str) -> ParsedAppProgram {
                 match tag.as_str() {
                     "TranslationElement" => current_tr_ref.clear(),
                     "ParameterType" => current_pt_id.clear(),
+                    "Module" => {
+                        if let Some(m) = current_module.take() {
+                            if !module_instances.iter().any(|existing| existing.id == m.id) {
+                                module_instances.push(m);
+                            }
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -756,14 +840,14 @@ pub fn parse_app_program_xml(xml: &str) -> ParsedAppProgram {
     let mut param_order: Vec<String> = Vec::new();
 
     let mut in_dynamic = false;
-    let mut in_module_defs = false;
     let mut current_channel: Option<String> = None;
     let mut current_block: Option<String> = None;
     let mut current_section: Option<String> = None;
     let mut choose_stack: Vec<(String, Option<String>)> = Vec::new();
     let mut assign_rules: Vec<ParameterAssignRule> = Vec::new();
+    let mut co_base_number_args: HashMap<String, String> = HashMap::new();
 
-    let parse_co_from_event = |e: &quick_xml::events::BytesStart| -> Option<CommunicationObject> {
+    let parse_co_from_event = |e: &quick_xml::events::BytesStart| -> Option<(CommunicationObject, Option<String>)> {
         let mut co = CommunicationObject {
             id: String::new(),
             number: 0,
@@ -778,7 +862,9 @@ pub fn parse_app_program_xml(xml: &str) -> ParsedAppProgram {
             group_address_ids: vec![],
             group_addresses: vec![],
             depends_on: None,
+            dynamic_variants: vec![],
         };
+        let mut base_num_arg = None;
 
         for attr in e.attributes().flatten() {
             match attr.key.as_ref() {
@@ -786,6 +872,12 @@ pub fn parse_app_program_xml(xml: &str) -> ParsedAppProgram {
                 b"Number" => {
                     if let Ok(s) = std::str::from_utf8(&attr.value) {
                         co.number = s.parse::<u32>().unwrap_or(0);
+                    }
+                }
+                b"BaseNumber" => {
+                    let s = String::from_utf8_lossy(&attr.value).to_string();
+                    if !s.is_empty() {
+                        base_num_arg = Some(s);
                     }
                 }
                 b"Name" => co.name = String::from_utf8_lossy(&attr.value).to_string(),
@@ -806,7 +898,7 @@ pub fn parse_app_program_xml(xml: &str) -> ParsedAppProgram {
         }
 
         if !co.id.is_empty() {
-            Some(co)
+            Some((co, base_num_arg))
         } else {
             None
         }
@@ -847,46 +939,127 @@ pub fn parse_app_program_xml(xml: &str) -> ParsedAppProgram {
             })
             .collect();
 
+        let mut var_obj_text = None;
+        let mut var_obj_text_en = None;
+        let mut var_func_text = None;
+        let mut var_func_text_en = None;
+        let mut var_dpt = None;
+        let mut var_size = None;
+
+        if let Some(txt) = de_trans.get(&corref_id).and_then(|m| m.get("Text")) {
+            let clean = clean_knx_template(txt);
+            if !clean.is_empty() {
+                var_obj_text = Some(clean);
+            }
+        } else if let Some(cor) = coref_map.get(&corref_id) {
+            if let Some(ref t) = cor.text {
+                let clean = clean_knx_template(t);
+                if !clean.is_empty() {
+                    var_obj_text = Some(clean);
+                }
+            }
+        }
+
+        if let Some(txt_en) = en_trans.get(&corref_id).and_then(|m| m.get("Text")) {
+            let clean_en = clean_knx_template(txt_en);
+            if !clean_en.is_empty() {
+                var_obj_text_en = Some(clean_en);
+            }
+        }
+
+        if let Some(ftxt) = de_trans.get(&corref_id).and_then(|m| m.get("FunctionText")) {
+            let clean = clean_knx_template(ftxt);
+            if !clean.is_empty() {
+                var_func_text = Some(clean);
+            }
+        } else if let Some(cor) = coref_map.get(&corref_id) {
+            if let Some(ref ft) = cor.function_text {
+                let clean = clean_knx_template(ft);
+                if !clean.is_empty() {
+                    var_func_text = Some(clean);
+                }
+            }
+        }
+
+        if let Some(ftxt_en) = en_trans.get(&corref_id).and_then(|m| m.get("FunctionText")) {
+            let clean_en = clean_knx_template(ftxt_en);
+            if !clean_en.is_empty() {
+                var_func_text_en = Some(clean_en);
+            }
+        }
+
+        if let Some(cor) = coref_map.get(&corref_id) {
+            var_dpt = cor.dpt.clone();
+            var_size = cor.object_size.clone();
+        }
+
         if let Some(co) = cos.iter_mut().find(|c| c.id == target_co_id || c.id == corref_id) {
-            if let Some(txt) = de_trans.get(&corref_id).and_then(|m| m.get("Text")) {
-                let clean = clean_knx_template(txt);
-                if !clean.is_empty() {
-                    co.object_text = clean;
+            let final_func_text = var_func_text.clone().or_else(|| {
+                if !co.function_text.is_empty() {
+                    Some(co.function_text.clone())
+                } else {
+                    None
                 }
-            } else if let Some(cor) = coref_map.get(&corref_id) {
-                if let Some(ref t) = cor.text {
-                    let clean = clean_knx_template(t);
-                    if !clean.is_empty() {
-                        co.object_text = clean;
+            });
+            let final_func_text_en = var_func_text_en.clone().or_else(|| co.function_text_en.clone());
+            let final_dpt = var_dpt.clone().or_else(|| {
+                if !co.dpt.is_empty() && co.dpt != "1.001" {
+                    Some(co.dpt.clone())
+                } else {
+                    None
+                }
+            });
+            let final_size = var_size.clone().or_else(|| {
+                if !co.object_size.is_empty() {
+                    Some(co.object_size.clone())
+                } else {
+                    None
+                }
+            });
+
+            let is_first_variant = co.dynamic_variants.is_empty();
+            let variant = ComObjectDynamicVariant {
+                object_text: var_obj_text.clone(),
+                object_text_en: var_obj_text_en.clone(),
+                function_text: final_func_text,
+                function_text_en: final_func_text_en,
+                dpt: final_dpt,
+                object_size: final_size,
+                conditions: active_conditions.clone(),
+            };
+            if !co.dynamic_variants.contains(&variant) {
+                co.dynamic_variants.push(variant);
+            }
+
+            // Only overwrite base KO fields on the first variant (or if empty) so subsequent mutually-exclusive <when> branches don't clobber the default
+            if is_first_variant || co.object_text.is_empty() {
+                if let Some(ref ot) = var_obj_text {
+                    co.object_text = ot.clone();
+                }
+                if let Some(ref ote) = var_obj_text_en {
+                    if ote != &co.object_text {
+                        co.object_text_en = Some(ote.clone());
                     }
                 }
             }
-
-            if let Some(txt_en) = en_trans.get(&corref_id).and_then(|m| m.get("Text")) {
-                let clean_en = clean_knx_template(txt_en);
-                if !clean_en.is_empty() && clean_en != co.object_text {
-                    co.object_text_en = Some(clean_en);
+            if is_first_variant || co.function_text.is_empty() {
+                if let Some(ref ft) = var_func_text {
+                    co.function_text = ft.clone();
                 }
-            }
-
-            if let Some(ftxt) = de_trans.get(&corref_id).and_then(|m| m.get("FunctionText")) {
-                let clean = clean_knx_template(ftxt);
-                if !clean.is_empty() {
-                    co.function_text = clean;
-                }
-            } else if let Some(cor) = coref_map.get(&corref_id) {
-                if let Some(ref ft) = cor.function_text {
-                    let clean = clean_knx_template(ft);
-                    if !clean.is_empty() {
-                        co.function_text = clean;
+                if let Some(ref fte) = var_func_text_en {
+                    if fte != &co.function_text {
+                        co.function_text_en = Some(fte.clone());
                     }
                 }
             }
-
-            if let Some(ftxt_en) = en_trans.get(&corref_id).and_then(|m| m.get("FunctionText")) {
-                let clean_en = clean_knx_template(ftxt_en);
-                if !clean_en.is_empty() && clean_en != co.function_text {
-                    co.function_text_en = Some(clean_en);
+            if is_first_variant || co.dpt.is_empty() || co.dpt == "1.001" {
+                if let Some(ref dpt) = var_dpt {
+                    co.dpt = dpt.clone();
+                }
+            }
+            if is_first_variant || co.object_size.is_empty() {
+                if let Some(ref sz) = var_size {
+                    co.object_size = sz.clone();
                 }
             }
 
@@ -1145,8 +1318,7 @@ pub fn parse_app_program_xml(xml: &str) -> ParsedAppProgram {
             Ok(Event::Start(e)) => {
                 let tag = String::from_utf8_lossy(e.name().as_ref()).to_string();
                 match tag.as_str() {
-                    "ModuleDefs" => in_module_defs = true,
-                    "Dynamic" if !in_module_defs => in_dynamic = true,
+                    "Dynamic" => in_dynamic = true,
                     "Channel" if in_dynamic => {
                         let mut ch_id = String::new();
                         let mut ch_text = String::new();
@@ -1337,7 +1509,10 @@ pub fn parse_app_program_xml(xml: &str) -> ParsedAppProgram {
                         }
                     }
                     "ComObject" => {
-                        if let Some(mut co) = parse_co_from_event(&e) {
+                        if let Some((mut co, base_num_arg)) = parse_co_from_event(&e) {
+                            if let Some(bn) = base_num_arg {
+                                co_base_number_args.insert(co.id.clone(), bn);
+                            }
                             if let Some(txt) = de_translations.get(&co.id).and_then(|m| m.get("Text")) {
                                 co.object_text = txt.clone();
                             }
@@ -1506,7 +1681,10 @@ pub fn parse_app_program_xml(xml: &str) -> ParsedAppProgram {
                         }
                     }
                     "ComObject" => {
-                        if let Some(mut co) = parse_co_from_event(&e) {
+                        if let Some((mut co, base_num_arg)) = parse_co_from_event(&e) {
+                            if let Some(bn) = base_num_arg {
+                                co_base_number_args.insert(co.id.clone(), bn);
+                            }
                             if let Some(txt) = de_translations.get(&co.id).and_then(|m| m.get("Text")) {
                                 co.object_text = txt.clone();
                             }
@@ -1597,8 +1775,7 @@ pub fn parse_app_program_xml(xml: &str) -> ParsedAppProgram {
             Ok(Event::End(e)) => {
                 let tag = String::from_utf8_lossy(e.name().as_ref()).to_string();
                 match tag.as_str() {
-                    "ModuleDefs" => in_module_defs = false,
-                    "Dynamic" if !in_module_defs => in_dynamic = false,
+                    "Dynamic" => in_dynamic = false,
                     "Channel" => {
                         current_channel = None;
                         current_block = None;
@@ -1646,6 +1823,128 @@ pub fn parse_app_program_xml(xml: &str) -> ParsedAppProgram {
         if let Some(p) = params_map.get(id) {
             if added_ids.insert(id.clone()) {
                 final_params.push(p.clone());
+            }
+        }
+    }
+
+    // Expand ModuleDefs (<ModuleDef>) across all <Module> instances (e.g. Kanal A..H on AKH-0800.03)
+    if !module_instances.is_empty() {
+        let mut expanded_cos: Vec<CommunicationObject> = Vec::new();
+        let mut consumed_template_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+        for m in &module_instances {
+            // Find channel label argument deterministically (Pass 1: explicit ChNo/Channel/argCH, Pass 2: alphabetic fallback)
+            let mut ch_label_opt: Option<String> = None;
+            for (arg_ref, arg_val) in &m.args {
+                if arg_val.is_empty() {
+                    continue;
+                }
+                let arg_name = module_arg_names.get(arg_ref).map(|s| s.as_str()).unwrap_or("");
+                if arg_name.eq_ignore_ascii_case("ChNo")
+                    || arg_name.eq_ignore_ascii_case("Channel")
+                    || arg_name.eq_ignore_ascii_case("argCH")
+                {
+                    ch_label_opt = Some(arg_val.clone());
+                    break;
+                }
+            }
+            if ch_label_opt.is_none() {
+                let mut candidates: Vec<&String> = m
+                    .args
+                    .values()
+                    .filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_alphabetic() || c == '/' || c == ' '))
+                    .collect();
+                candidates.sort();
+                if let Some(first) = candidates.first() {
+                    ch_label_opt = Some((*first).clone());
+                }
+            }
+
+            let prefix = format!("{}_", m.ref_id);
+            for co in &cos {
+                if co.id.starts_with(&prefix) {
+                    consumed_template_ids.insert(co.id.clone());
+                    let suffix = &co.id[prefix.len()..];
+                    let base_offset: u32 = co_base_number_args
+                        .get(&co.id)
+                        .and_then(|arg_id| m.args.get(arg_id))
+                        .and_then(|val_str| val_str.parse::<u32>().ok())
+                        .unwrap_or(0);
+
+                    let mut inst_co = co.clone();
+                    inst_co.id = format!("{}_{}", m.id, suffix);
+                    inst_co.number = base_offset + co.number;
+
+                    if let Some(ref ch_label) = ch_label_opt {
+                        let apply_ch_label = |txt: &str, is_en: bool| -> String {
+                            let trimmed = txt.trim();
+                            if trimmed == "Kanal" || trimmed == "Kanal A" || trimmed.starts_with("Kanal A:") || trimmed.starts_with("Kanal A ") {
+                                if trimmed == "Kanal" || trimmed == "Kanal A" {
+                                    format!("Kanal {}", ch_label)
+                                } else {
+                                    trimmed.replacen("Kanal A", &format!("Kanal {}", ch_label), 1)
+                                }
+                            } else if trimmed == "Channel" || trimmed == "Channel A" || trimmed.starts_with("Channel A:") || trimmed.starts_with("Channel A ") {
+                                if trimmed == "Channel" || trimmed == "Channel A" {
+                                    format!("Channel {}", ch_label)
+                                } else {
+                                    trimmed.replacen("Channel A", &format!("Channel {}", ch_label), 1)
+                                }
+                            } else if trimmed.is_empty() {
+                                if is_en {
+                                    format!("Channel {}", ch_label)
+                                } else {
+                                    format!("Kanal {}", ch_label)
+                                }
+                            } else {
+                                trimmed.to_string()
+                            }
+                        };
+
+                        inst_co.object_text = apply_ch_label(&inst_co.object_text, false);
+                        if let Some(ref en_txt) = inst_co.object_text_en {
+                            inst_co.object_text_en = Some(apply_ch_label(en_txt, true));
+                        }
+                        for var in &mut inst_co.dynamic_variants {
+                            if let Some(ref ot) = var.object_text {
+                                var.object_text = Some(apply_ch_label(ot, false));
+                            }
+                            if let Some(ref ote) = var.object_text_en {
+                                var.object_text_en = Some(apply_ch_label(ote, true));
+                            }
+                        }
+                    }
+
+                    expanded_cos.push(inst_co);
+                }
+            }
+        }
+
+        if !expanded_cos.is_empty() {
+            cos.retain(|c| !consumed_template_ids.contains(&c.id));
+            // Deduplicate by KO number + id (keep static override if both exist, or first module instance)
+            for exp_co in expanded_cos {
+                if let Some(existing) = cos.iter_mut().find(|c| c.number == exp_co.number && c.id == exp_co.id) {
+                    if existing.dynamic_variants.is_empty() && !exp_co.dynamic_variants.is_empty() {
+                        existing.dynamic_variants = exp_co.dynamic_variants;
+                    }
+                } else if let Some(existing_same_num) = cos.iter_mut().find(|c| c.number == exp_co.number) {
+                    // If a static ComObject (e.g. O-54 on Kanal B) and a Module ComObject (MD-2_M-2_O-2-14) share the same KO number,
+                    // prefer the module instance's rich metadata while avoiding duplicate KO pins on the same number!
+                    if existing_same_num.id.contains("_MD-") && exp_co.id.contains("_MD-") {
+                        // Two alternative module definitions (e.g. Shutter vs Switch on AKU-B2UP) -> merge dynamic variants
+                        for v in exp_co.dynamic_variants {
+                            if !existing_same_num.dynamic_variants.contains(&v) {
+                                existing_same_num.dynamic_variants.push(v);
+                            }
+                        }
+                    } else if !existing_same_num.id.contains("_MD-") {
+                        // Replace static duplicate with expanded module KO
+                        *existing_same_num = exp_co;
+                    }
+                } else {
+                    cos.push(exp_co);
+                }
             }
         }
     }
@@ -1808,19 +2107,20 @@ impl CatalogManager {
             if let Ok(entries) = std::fs::read_dir(&legacy_catalog_dir) {
                 let mut migrated = 0;
                 let conn_guard = mgr.conn.lock().unwrap();
-                let _ = conn_guard.execute("BEGIN TRANSACTION", []);
-                for entry in entries.flatten() {
-                    let ep = entry.path();
-                    if ep.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("json")).unwrap_or(false) {
-                        if let Ok(content) = std::fs::read_to_string(&ep) {
-                            if let Ok(prod) = serde_json::from_str::<CatalogProduct>(&content) {
-                                let _ = Self::upsert_product_conn(&conn_guard, &prod);
-                                migrated += 1;
+                if let Ok(tx) = conn_guard.unchecked_transaction() {
+                    for entry in entries.flatten() {
+                        let ep = entry.path();
+                        if ep.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("json")).unwrap_or(false) {
+                            if let Ok(content) = std::fs::read_to_string(&ep) {
+                                if let Ok(prod) = serde_json::from_str::<CatalogProduct>(&content) {
+                                    let _ = Self::upsert_product_conn(&tx, &prod);
+                                    migrated += 1;
+                                }
                             }
                         }
                     }
+                    let _ = tx.commit();
                 }
-                let _ = conn_guard.execute("COMMIT", []);
                 info!("Successfully migrated {} legacy product JSONs into SQLite catalog.db", migrated);
             }
             let backup_dir = konfix_dir.join("catalog_migrated_backup");
@@ -1859,11 +2159,12 @@ impl CatalogManager {
             if !seeded_from_sql {
                 info!("Seeding empty catalog.db with built-in standard KNX devices...");
                 let conn_guard = mgr.conn.lock().unwrap();
-                let _ = conn_guard.execute("BEGIN TRANSACTION", []);
-                for prod in Self::get_built_in_catalog() {
-                    let _ = Self::upsert_product_conn(&conn_guard, &prod);
+                if let Ok(tx) = conn_guard.unchecked_transaction() {
+                    for prod in Self::get_built_in_catalog() {
+                        let _ = Self::upsert_product_conn(&tx, &prod);
+                    }
+                    let _ = tx.commit();
                 }
-                let _ = conn_guard.execute("COMMIT", []);
                 drop(conn_guard);
             }
 
@@ -1892,11 +2193,12 @@ impl CatalogManager {
         let conn = Connection::open_in_memory().unwrap();
         let mgr = Self::init_with_connection(conn);
         let conn_guard = mgr.conn.lock().unwrap();
-        let _ = conn_guard.execute("BEGIN TRANSACTION", []);
-        for prod in Self::get_built_in_catalog() {
-            let _ = Self::upsert_product_conn(&conn_guard, &prod);
+        if let Ok(tx) = conn_guard.unchecked_transaction() {
+            for prod in Self::get_built_in_catalog() {
+                let _ = Self::upsert_product_conn(&tx, &prod);
+            }
+            let _ = tx.commit();
         }
-        let _ = conn_guard.execute("COMMIT", []);
         drop(conn_guard);
         mgr
     }
@@ -2035,6 +2337,7 @@ impl CatalogManager {
                     group_address_ids: vec![],
                     group_addresses: vec![],
                     depends_on: None,
+                    dynamic_variants: vec![],
                 },
                 CommunicationObject {
                     id: "AKD_1".to_string(),
@@ -2050,6 +2353,7 @@ impl CatalogManager {
                     group_address_ids: vec![],
                     group_addresses: vec![],
                     depends_on: None,
+                    dynamic_variants: vec![],
                 },
                 CommunicationObject {
                     id: "AKD_2".to_string(),
@@ -2065,6 +2369,7 @@ impl CatalogManager {
                     group_address_ids: vec![],
                     group_addresses: vec![],
                     depends_on: None,
+                    dynamic_variants: vec![],
                 },
                 CommunicationObject {
                     id: "AKD_3".to_string(),
@@ -2086,6 +2391,7 @@ impl CatalogManager {
                     group_address_ids: vec![],
                     group_addresses: vec![],
                     depends_on: None,
+                    dynamic_variants: vec![],
                 },
             ],
             parameters: vec![
@@ -2183,6 +2489,7 @@ impl CatalogManager {
                     group_address_ids: vec![],
                     group_addresses: vec![],
                     depends_on: None,
+                    dynamic_variants: vec![],
                 },
                 CommunicationObject {
                     id: "GT_1".to_string(),
@@ -2204,6 +2511,7 @@ impl CatalogManager {
                     group_address_ids: vec![],
                     group_addresses: vec![],
                     depends_on: None,
+                    dynamic_variants: vec![],
                 },
             ],
             parameters: vec![
@@ -2334,11 +2642,12 @@ impl CatalogManager {
 
         if !all_new_products.is_empty() {
             let conn = self.conn.lock().unwrap();
-            let _ = conn.execute("BEGIN TRANSACTION", []);
-            for prod in &all_new_products {
-                let _ = Self::upsert_product_conn(&conn, prod);
+            if let Ok(tx) = conn.unchecked_transaction() {
+                for prod in &all_new_products {
+                    let _ = Self::upsert_product_conn(&tx, prod);
+                }
+                let _ = tx.commit();
             }
-            let _ = conn.execute("COMMIT", []);
             info!("Upserted {} products into SQLite catalog.db", all_new_products.len());
         }
 
@@ -2474,6 +2783,9 @@ impl CatalogManager {
                 if existing_ko.depends_on.is_none() {
                     existing_ko.depends_on = cat_ko.depends_on.clone();
                 }
+                if existing_ko.dynamic_variants.is_empty() && !cat_ko.dynamic_variants.is_empty() {
+                    existing_ko.dynamic_variants = cat_ko.dynamic_variants.clone();
+                }
             } else {
                 device.communication_objects.push(cat_ko.clone());
             }
@@ -2505,18 +2817,97 @@ impl CatalogManager {
             device.assign_rules = catalog_prod.assign_rules.clone();
         }
 
+        crate::model::resolve_device_dynamic_kos(device);
+
         if device.visible_ko_numbers.is_empty() {
             device.visible_ko_numbers = crate::model::calculate_active_ko_numbers(device);
         }
     }
 
-    /// Enriches all devices in a project against the catalog
+    /// Enriches all devices in a project against the catalog using a single SQLite index scan
     pub async fn enrich_all_devices(&self, project: &mut Project) -> usize {
+        // Load all (id, order_number) pairs once instead of doing N full-table scans
+        let index_rows: Vec<(String, String, String, String)> = {
+            let conn = self.conn.lock().unwrap();
+            let mut stmt = match conn.prepare("SELECT id, order_number FROM products") {
+                Ok(s) => s,
+                Err(_) => return 0,
+            };
+            let rows = match stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) {
+                Ok(r) => r,
+                Err(_) => return 0,
+            };
+            rows.flatten()
+                .map(|(p_id, p_order)| {
+                    let norm_order = Self::normalize_code(&p_order);
+                    let norm_id = Self::normalize_code(&p_id);
+                    (p_id, p_order, norm_order, norm_id)
+                })
+                .collect()
+        };
+
+        let mut matched_ids: Vec<Option<String>> = Vec::with_capacity(project.devices.len());
+        for dev in &project.devices {
+            let clean_order = dev.order_number.as_deref().map(str::trim).unwrap_or("");
+            let norm_order = if clean_order.is_empty() {
+                String::new()
+            } else {
+                Self::normalize_code(clean_order)
+            };
+            let norm_model = Self::normalize_code(&dev.model);
+
+            let mut found = if !clean_order.is_empty() {
+                index_rows
+                    .iter()
+                    .find(|(_, p_order, _, _)| p_order == clean_order)
+                    .map(|(id, _, _, _)| id.clone())
+            } else {
+                None
+            };
+
+            if found.is_none() {
+                for (p_id, _, norm_p_order, norm_p_id) in &index_rows {
+                    if !norm_order.is_empty() && norm_p_order == &norm_order {
+                        found = Some(p_id.clone());
+                        break;
+                    }
+                    if !norm_model.is_empty() && (norm_p_order == &norm_model || norm_p_id == &norm_model) {
+                        found = Some(p_id.clone());
+                        break;
+                    }
+                    if norm_p_order.len() >= 6 && (norm_model.contains(norm_p_order.as_str()) || norm_p_order.contains(norm_model.as_str())) {
+                        found = Some(p_id.clone());
+                        break;
+                    }
+                }
+            }
+            matched_ids.push(found);
+        }
+
+        // Fetch unique matched products once from SQLite
+        let mut prod_cache: HashMap<String, CatalogProduct> = HashMap::new();
+        {
+            let conn = self.conn.lock().unwrap();
+            if let Ok(mut stmt) = conn.prepare("SELECT data_json FROM products WHERE id = ?1 LIMIT 1") {
+                for pid in matched_ids.iter().flatten() {
+                    if !prod_cache.contains_key(pid) {
+                        if let Ok(json) = stmt.query_row(params![pid], |r| r.get::<_, String>(0)) {
+                            if let Ok(prod) = serde_json::from_str::<CatalogProduct>(&json) {
+                                prod_cache.insert(pid.clone(), prod);
+                            }
+                        }
+                    }
+                }
+            };
+        }
+
         let mut count = 0;
-        for dev in &mut project.devices {
-            if let Some(matching_prod) = self.find_matching_product(dev).await {
-                Self::enrich_device_with_catalog(dev, &matching_prod);
-                count += 1;
+        for (dev, pid_opt) in project.devices.iter_mut().zip(matched_ids) {
+            if let Some(pid) = pid_opt {
+                if let Some(matching_prod) = prod_cache.get(&pid) {
+                    Self::enrich_device_with_catalog(dev, matching_prod);
+                    count += 1;
+                }
             }
         }
         count
@@ -2569,12 +2960,12 @@ impl CatalogManager {
             return Err("Keine gültigen KNX-Produkte im Archiv gefunden.".to_string());
         }
 
-        let mut summaries = Vec::new();
+        let mut summaries = Vec::with_capacity(parsed.len());
         {
             let conn = self.conn.lock().unwrap();
-            let _ = conn.execute("BEGIN TRANSACTION", []);
+            let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
             for prod in &parsed {
-                let _ = Self::upsert_product_conn(&conn, prod);
+                let _ = Self::upsert_product_conn(&tx, prod);
                 summaries.push(CatalogProductSummary {
                     id: prod.id.clone(),
                     order_number: prod.order_number.clone(),
@@ -2589,7 +2980,7 @@ impl CatalogManager {
                     param_count: prod.parameters.len(),
                 });
             }
-            let _ = conn.execute("COMMIT", []);
+            tx.commit().map_err(|e| e.to_string())?;
         }
 
         info!("Imported and stored {} products in SQLite catalog.db", parsed.len());
@@ -2784,6 +3175,7 @@ mod tests {
                     group_address_ids: vec![],
                     group_addresses: vec![],
                     depends_on: None,
+                    dynamic_variants: vec![],
                 },
             ],
             parameters: vec![
@@ -2845,6 +3237,7 @@ mod tests {
                     group_address_ids: vec![ga_uuid],
                     group_addresses: vec!["1/1/1".to_string()],
                     depends_on: None,
+                    dynamic_variants: vec![],
                 },
             ],
             parameters: vec![
@@ -3103,6 +3496,8 @@ mod tests {
         assert!(ko1.depends_on.is_some(), "KO 0 must have depends_on");
         let dep1 = ko1.depends_on.as_ref().unwrap();
         assert_eq!(dep1.when_values, vec!["1"]);
+        assert!(!ko1.dynamic_variants.is_empty(), "KO 0 must have dynamic_variants");
+        assert_eq!(ko1.dynamic_variants[0].conditions[0].when_values, vec!["1"]);
 
         // Verify O-2 has dependency on P-MODE == "2"
         let ko2 = cos.iter().find(|c| c.number == 1).expect("KO 1 must exist");

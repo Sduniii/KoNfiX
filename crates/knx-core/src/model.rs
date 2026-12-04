@@ -163,6 +163,26 @@ pub struct CommunicationObject {
     pub group_addresses: Vec<String>, // e.g. ["1/0/0"]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depends_on: Option<ParameterDependency>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dynamic_variants: Vec<ComObjectDynamicVariant>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ComObjectDynamicVariant {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object_text_en: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub function_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub function_text_en: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dpt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object_size: Option<String>,
+    #[serde(default)]
+    pub conditions: Vec<ParameterCondition>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -846,7 +866,19 @@ pub fn calculate_active_ko_numbers(dev: &KnxDevice) -> Vec<u32> {
                 };
 
                 conditions.iter().all(|c| {
-                    if let Some(param) = dev.parameters.iter().find(|p| p.id == c.param_id || p.name == c.param_id) {
+                    let clean_cid = if let Some(pos) = c.param_id.rfind("_R-") {
+                        &c.param_id[..pos]
+                    } else {
+                        &c.param_id
+                    };
+                    if let Some(param) = dev.parameters.iter().find(|p| {
+                        p.id == c.param_id
+                            || p.id == clean_cid
+                            || p.name == c.param_id
+                            || p.name == clean_cid
+                            || (p.id.len() > clean_cid.len() && p.id.ends_with(&format!("_{}", clean_cid)))
+                            || (clean_cid.len() > p.id.len() && clean_cid.ends_with(&format!("_{}", p.id)))
+                    }) {
                         c.when_values.contains(&param.value)
                     } else {
                         false
@@ -862,6 +894,128 @@ pub fn calculate_active_ko_numbers(dev: &KnxDevice) -> Vec<u32> {
     active.sort_unstable();
     active.dedup();
     active
+}
+
+/// Dynamisch aktualisiert KO-Texte (FunctionText, ObjectText), DPT und ObjectSize
+/// anhand der aktuellen Parameterwerte des Geräts.
+pub fn resolve_device_dynamic_kos(dev: &mut KnxDevice) {
+    for ko in &mut dev.communication_objects {
+        if ko.dynamic_variants.is_empty() {
+            continue;
+        }
+
+        let mut best_variant: Option<&ComObjectDynamicVariant> = None;
+        let mut best_score = 0;
+
+        for variant in &ko.dynamic_variants {
+            if variant.conditions.is_empty() {
+                if best_variant.is_none() {
+                    best_variant = Some(variant);
+                }
+                continue;
+            }
+
+            let matches = variant.conditions.iter().all(|c| {
+                let clean_cid = if let Some(pos) = c.param_id.rfind("_R-") {
+                    &c.param_id[..pos]
+                } else {
+                    &c.param_id
+                };
+                if let Some(param) = dev.parameters.iter().find(|p| {
+                    p.id == c.param_id
+                        || p.id == clean_cid
+                        || p.name == c.param_id
+                        || p.name == clean_cid
+                        || (p.id.len() > clean_cid.len() && p.id.ends_with(&format!("_{}", clean_cid)))
+                        || (clean_cid.len() > p.id.len() && clean_cid.ends_with(&format!("_{}", p.id)))
+                }) {
+                    c.when_values.contains(&param.value)
+                } else {
+                    false
+                }
+            });
+
+            if matches {
+                let score = variant.conditions.len();
+                if score >= best_score {
+                    best_variant = Some(variant);
+                    best_score = score;
+                }
+            }
+        }
+
+        if let Some(v) = best_variant {
+            if let Some(ref ft) = v.function_text {
+                if !ft.is_empty() {
+                    ko.function_text = ft.clone();
+                }
+            }
+            if let Some(ref ft_en) = v.function_text_en {
+                if !ft_en.is_empty() {
+                    ko.function_text_en = Some(ft_en.clone());
+                }
+            }
+            if let Some(ref ot) = v.object_text {
+                if !ot.is_empty() && ot != "Kanal" {
+                    ko.object_text = ot.clone();
+                }
+            }
+            if let Some(ref ot_en) = v.object_text_en {
+                if !ot_en.is_empty() && ot_en != "Channel" {
+                    ko.object_text_en = Some(ot_en.clone());
+                }
+            }
+            if let Some(ref dpt) = v.dpt {
+                if !dpt.is_empty() {
+                    ko.dpt = dpt.clone();
+                }
+            }
+            if let Some(ref sz) = v.object_size {
+                if !sz.is_empty() {
+                    ko.object_size = sz.clone();
+                }
+            }
+        } else {
+            // Fallback: if no condition matched (e.g. modular parameter offset), still apply unanimous DPT/ObjectSize/FunctionText from variants
+            let first_dpt = ko.dynamic_variants.iter().find_map(|v| v.dpt.as_ref().filter(|d| !d.is_empty()));
+            if let Some(dpt) = first_dpt {
+                if ko.dpt.is_empty() || ko.dpt == "1.001" {
+                    ko.dpt = dpt.clone();
+                }
+            }
+            let first_sz = ko.dynamic_variants.iter().find_map(|v| v.object_size.as_ref().filter(|s| !s.is_empty()));
+            if let Some(sz) = first_sz {
+                if ko.object_size.is_empty() {
+                    ko.object_size = sz.clone();
+                }
+            }
+            let first_ft = ko.dynamic_variants.iter().find_map(|v| v.function_text.as_ref().filter(|f| !f.is_empty()));
+            if let Some(ft) = first_ft {
+                if ko.function_text.is_empty() || ko.function_text == "Eingang Stellwert" {
+                    ko.function_text = ft.clone();
+                }
+            }
+        }
+    }
+
+    // Enrich KO object_text with channel name if the device has named channels (e.g. "Kanal A" -> "Kanal A: HK1 Wohnen 1 Couch")
+    for ch in &dev.channels {
+        let code = ch.channel_code.trim();
+        let ch_name = ch.name.trim();
+        if !code.is_empty() && !ch_name.is_empty() && !ch_name.eq_ignore_ascii_case(code) {
+            let full_label = format!("{}: {}", code, ch_name);
+            for ko in &mut dev.communication_objects {
+                let ot = ko.object_text.trim();
+                let name_field = ko.name.trim();
+                if ot.eq_ignore_ascii_case(code)
+                    || ot.starts_with(&format!("{}:", code))
+                    || (ot == "Kanal" && name_field.starts_with(&format!("{}:", code)))
+                {
+                    ko.object_text = full_label.clone();
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -916,8 +1070,10 @@ mod tests {
             widgets: vec![widget],
         };
 
-        let mut project = Project::default();
-        project.name = "CAD Test Project".into();
+        let mut project = Project {
+            name: "CAD Test Project".into(),
+            ..Default::default()
+        };
         project.floor_plans.push(floor_plan);
 
         let json = serde_json::to_string(&project).expect("Serialization failed");
@@ -932,6 +1088,120 @@ mod tests {
         assert_eq!(cad.walls.len(), 1);
         assert_eq!(cad.openings.len(), 1);
         assert_eq!(cad.walls[0].thickness, 0.24);
+    }
+
+    #[test]
+    fn test_resolve_device_dynamic_kos_and_active_ko_numbers() {
+        let mut dev = KnxDevice {
+            id: Uuid::new_v4(),
+            name: "MDT Glastaster II Smart".into(),
+            individual_address: "1.1.12".into(),
+            parameters: vec![
+                DeviceParameter {
+                    id: "M-0083_A-008A-28-7B00_P-1014".into(),
+                    name: "d_enableGrupMain_0".into(),
+                    text: "Zwei-Tastenfunktion".into(),
+                    value: "4".into(), // Sollwertverschiebung
+                    ..Default::default()
+                },
+                DeviceParameter {
+                    id: "M-0083_A-008A-28-7B00_P-2017".into(),
+                    name: "TempShift_0".into(),
+                    text: "Schrittweite".into(),
+                    value: "2".into(), // 2-Byte
+                    ..Default::default()
+                },
+            ],
+            communication_objects: vec![
+                CommunicationObject {
+                    id: "M-0083_A-008A-28-7B00_O-0".into(),
+                    number: 0,
+                    name: "Taste 1".into(),
+                    object_text: "Taste 1".into(),
+                    function_text: "Jalousie Auf/Ab".into(), // Initial wrong static fallback
+                    dpt: "1.001".into(),
+                    object_size: "1 Bit".into(),
+                    depends_on: Some(ParameterDependency {
+                        param_id: "M-0083_A-008A-28-7B00_P-1014".into(),
+                        when_values: vec!["1".into(), "2".into(), "4".into(), "9".into()],
+                        conditions: vec![],
+                    }),
+                    dynamic_variants: vec![
+                        ComObjectDynamicVariant {
+                            function_text: Some("Schalten".into()),
+                            dpt: Some("1.001".into()),
+                            object_size: Some("1 Bit".into()),
+                            conditions: vec![ParameterCondition {
+                                param_id: "M-0083_A-008A-28-7B00_P-1014_R-1014".into(),
+                                when_values: vec!["1".into()],
+                            }],
+                            ..Default::default()
+                        },
+                        ComObjectDynamicVariant {
+                            function_text: Some("Jalousie Auf/Ab".into()),
+                            dpt: Some("1.008".into()),
+                            object_size: Some("1 Bit".into()),
+                            conditions: vec![ParameterCondition {
+                                param_id: "M-0083_A-008A-28-7B00_P-1014_R-1014".into(),
+                                when_values: vec!["2".into()],
+                            }],
+                            ..Default::default()
+                        },
+                        ComObjectDynamicVariant {
+                            function_text: Some("Sollwertverschiebung".into()),
+                            dpt: Some("9.002".into()),
+                            object_size: Some("2 Bytes".into()),
+                            conditions: vec![
+                                ParameterCondition {
+                                    param_id: "M-0083_A-008A-28-7B00_P-1014_R-1014".into(),
+                                    when_values: vec!["4".into()],
+                                },
+                                ParameterCondition {
+                                    param_id: "M-0083_A-008A-28-7B00_P-2017_R-1693".into(),
+                                    when_values: vec!["2".into()],
+                                },
+                            ],
+                            ..Default::default()
+                        },
+                        ComObjectDynamicVariant {
+                            function_text: Some("Betriebsartvorwahl (HVAC-Mode)".into()),
+                            dpt: Some("20.102".into()),
+                            object_size: Some("1 Byte".into()),
+                            conditions: vec![ParameterCondition {
+                                param_id: "M-0083_A-008A-28-7B00_P-1014_R-1014".into(),
+                                when_values: vec!["9".into()],
+                            }],
+                            ..Default::default()
+                        },
+                    ],
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+
+        // 1. Initial resolution with P-1014=4 and P-2017=2
+        resolve_device_dynamic_kos(&mut dev);
+        assert_eq!(dev.communication_objects[0].function_text, "Sollwertverschiebung");
+        assert_eq!(dev.communication_objects[0].dpt, "9.002");
+        assert_eq!(dev.communication_objects[0].object_size, "2 Bytes");
+
+        let active_kos = calculate_active_ko_numbers(&dev);
+        assert_eq!(active_kos, vec![0]);
+
+        // 2. Switch parameter to "1" (Schalten)
+        dev.parameters[0].value = "1".into();
+        resolve_device_dynamic_kos(&mut dev);
+        assert_eq!(dev.communication_objects[0].function_text, "Schalten");
+        assert_eq!(dev.communication_objects[0].dpt, "1.001");
+        assert_eq!(dev.communication_objects[0].object_size, "1 Bit");
+
+        // 3. Switch parameter to "9" (HVAC)
+        dev.parameters[0].value = "9".into();
+        resolve_device_dynamic_kos(&mut dev);
+        assert_eq!(dev.communication_objects[0].function_text, "Betriebsartvorwahl (HVAC-Mode)");
+        assert_eq!(dev.communication_objects[0].dpt, "20.102");
+        assert_eq!(dev.communication_objects[0].object_size, "1 Byte");
     }
 }
 

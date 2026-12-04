@@ -317,8 +317,9 @@ impl DiagnosticsManager {
         // Initialize progress
         {
             let proj = self.project.read().await;
-            let line_proj_count = proj.devices.iter().filter(|d| d.individual_address.starts_with(line_str)).count();
-            let gw_in_line = if gw_status.connected && gw_ia_str.starts_with(line_str) && !proj.devices.iter().any(|d| d.individual_address == gw_ia_str) { 1 } else { 0 };
+            let line_prefix = format!("{}.", line_str);
+            let line_proj_count = proj.devices.iter().filter(|d| d.individual_address.starts_with(&line_prefix)).count();
+            let gw_in_line = if gw_status.connected && gw_ia_str.starts_with(&line_prefix) && !proj.devices.iter().any(|d| d.individual_address == gw_ia_str) { 1 } else { 0 };
 
             let mut prog = self.scan_progress.write().await;
             prog.is_running = true;
@@ -420,11 +421,11 @@ impl DiagnosticsManager {
                                 }
                             }
 
-                            // Check if descriptor response from target
+                            // Check if descriptor response from target (APCI 0x0340)
                             if src_raw == raw_ia && cemi.len() >= base + 9 {
                                 let apci_high = cemi[base + 7];
                                 let apci_low = cemi.get(base + 8).copied().unwrap_or(0);
-                                if (apci_high & 0x03 == 0x00) && (apci_low & 0xC0 == 0x40) {
+                                if (apci_high & 0x03 == 0x03) && (apci_low & 0xC0 == 0x40) {
                                     let mask = if cemi.len() >= base + 11 {
                                         u16::from_be_bytes([cemi[base + 9], cemi[base + 10]])
                                     } else {
@@ -686,11 +687,11 @@ impl DiagnosticsManager {
                     }
                 }
 
-                // Check for A_DeviceDescriptor_Response from target
+                // Check for A_DeviceDescriptor_Response from target (APCI 0x0340)
                 if src_raw == raw_ia && cemi.len() >= base + 9 {
                     let apci_high = cemi[base + 7];
                     let apci_low = cemi.get(base + 8).copied().unwrap_or(0);
-                    if (apci_high & 0x03 == 0x00) && (apci_low & 0xC0 == 0x40) {
+                    if (apci_high & 0x03 == 0x03) && (apci_low & 0xC0 == 0x40) {
                         let mask = if cemi.len() >= base + 11 {
                             u16::from_be_bytes([cemi[base + 9], cemi[base + 10]])
                         } else {
@@ -901,7 +902,7 @@ impl DiagnosticsManager {
 
     /// Optically locate a device by flashing its LED / toggling programming mode
     pub async fn locate_device(&self, address: &str, duration_secs: u32) -> Result<String, String> {
-        let raw_ia = parse_individual_address(address)
+        let _raw_ia = parse_individual_address(address)
             .ok_or_else(|| format!("Ungültige KNX-Adresse: {}", address))?;
 
         let dur = duration_secs.clamp(1, 60);
@@ -909,27 +910,17 @@ impl DiagnosticsManager {
 
         let is_connected = self.knx_manager.get_status().await.connected;
         if is_connected {
-            // Send T_Connect to target device
-            let conn = build_cemi_t_connect(raw_ia);
-            let _ = self.knx_manager.send_raw_cemi(&conn).await;
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            let mut client = crate::programming::DeviceBusClient::new(self.knx_manager.clone(), address)?;
+            client.connect().await?;
 
-            // In KNX, Property PID_PROGRAMMING_MODE (0x04) in Interface Object 0 can toggle prog LED
-            let turn_on = crate::knxnet_ip::build_cemi_property_value_write(
-                raw_ia, 0, 4, 1, 1, &[0x01],
-            );
-            let _ = self.knx_manager.send_raw_cemi(&turn_on).await;
+            // In KNX, Property PID_PROGRAMMING_MODE (0x04) in Interface Object 0 toggles prog LED
+            let _ = client.write_property(0, 4, 1, 1, &[0x01]).await;
 
-            let manager_clone = self.knx_manager.clone();
             let addr_str = address.to_string();
             tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_secs(dur as u64)).await;
-                let turn_off = crate::knxnet_ip::build_cemi_property_value_write(
-                    raw_ia, 0, 4, 1, 1, &[0x00],
-                );
-                let _ = manager_clone.send_raw_cemi(&turn_off).await;
-                let disconn = build_cemi_t_disconnect(raw_ia);
-                let _ = manager_clone.send_raw_cemi(&disconn).await;
+                let _ = client.write_property(0, 4, 1, 1, &[0x00]).await;
+                let _ = client.disconnect().await;
                 info!("Optisches Lokalisierungsblinken für {} beendet.", addr_str);
             });
         }

@@ -41,25 +41,39 @@ export const ProgrammingJobDrawer: React.FC<ProgrammingJobDrawerProps> = ({
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null)
   const [showHexDiff, setShowHexDiff] = useState<boolean>(false)
 
-  // Poll active jobs every 1.5s
+  const selectedJobIdRef = React.useRef<string | null>(selectedJobId)
+  useEffect(() => {
+    selectedJobIdRef.current = selectedJobId
+  }, [selectedJobId])
+
+  const lastSnapshotRef = React.useRef<string>('')
+
+  // Poll active jobs every 1.5s without restarting on selection change
   useEffect(() => {
     let isMounted = true
     const poll = async () => {
       try {
         const list = await fetchProgrammingJobs()
-        if (isMounted) {
+        if (!isMounted) return
+
+        const snap = list
+          .map((j) => `${j.id}:${getJobStatusStr(j.status)}:${j.progress_percent}`)
+          .join('|')
+        if (snap !== lastSnapshotRef.current) {
+          lastSnapshotRef.current = snap
           setJobs(list)
-          // If there's an active running job and no selection, select it
-          const running = list.find((j) => {
-            const s = getJobStatusStr(j.status)
-            return s !== 'Success' && s !== 'Failed' && s !== 'Cancelled'
-          })
-          if (running && !selectedJobId) {
-            setSelectedJobId(running.id)
-            setIsOpen(true)
-          }
         }
-      } catch (err) {
+
+        // If there's an active running job and no selection, select it
+        const running = list.find((j) => {
+          const s = getJobStatusStr(j.status)
+          return s !== 'Success' && s !== 'Failed' && s !== 'Cancelled'
+        })
+        if (running && !selectedJobIdRef.current) {
+          setSelectedJobId(running.id)
+          setIsOpen(true)
+        }
+      } catch {
         // silently ignore polling errors
       }
     }
@@ -70,7 +84,7 @@ export const ProgrammingJobDrawer: React.FC<ProgrammingJobDrawerProps> = ({
       isMounted = false
       clearInterval(timer)
     }
-  }, [selectedJobId])
+  }, [])
 
   const activeJob = jobs.find((j) => {
     const s = getJobStatusStr(j.status)

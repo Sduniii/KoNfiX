@@ -6,7 +6,8 @@
     "dev": "bun run --cwd apps/web dev",
     "tauri": "tauri",
     "desktop:build": "tauri build",
-    "desktop:dev": "tauri dev"
+    "desktop:dev": "tauri dev",
+    "test:ui": "bun run tools/test_ui_graph_perf.ts"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.12.2",

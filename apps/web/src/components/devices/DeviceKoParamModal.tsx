@@ -41,6 +41,7 @@ import {
 import {
   linkKoToGroupAddress,
   updateDeviceParameters,
+  updateDeviceChannel,
   readDeviceLiveState,
   createProgrammingJob,
 } from '../../services/api'
@@ -72,6 +73,9 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
   const [activeTab, setActiveTab] = useState<'kos' | 'parameters' | 'channels'>('kos')
   const [searchQuery, setSearchQuery] = useState('')
   const [koFilter, setKoFilter] = useState<'active' | 'all' | 'linked' | 'unlinked'>('active')
+  const [selectedChannelFilter, setSelectedChannelFilter] = useState<string>('all')
+  const [channelNameEdits, setChannelNameEdits] = useState<Record<string, string>>({})
+  const [savingChannelId, setSavingChannelId] = useState<string | null>(null)
   const [paramSearch, setParamSearch] = useState('')
   const [linkingKoNum, setLinkingKoNum] = useState<number | null>(null)
   const [isSavingParams, setIsSavingParams] = useState(false)
@@ -105,6 +109,12 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
         initial[p.id] = p.value
       })
       setParamEdits(initial)
+      const chNames: Record<string, string> = {}
+      device.channels?.forEach((ch) => {
+        chNames[ch.id] = ch.name
+      })
+      setChannelNameEdits(chNames)
+      setSelectedChannelFilter('all')
       setLinkingKoNum(null)
       setSaveSuccess(false)
       setLiveResult(null)
@@ -147,6 +157,26 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
     targetParamId?: string
   }
 
+  const { paramById, paramByName } = useMemo(() => {
+    const byId = new Map<string, DeviceParameter>()
+    const byName = new Map<string, DeviceParameter>()
+    for (const p of params) {
+      byId.set(p.id, p)
+      if (!byName.has(p.name)) {
+        byName.set(p.name, p)
+      }
+    }
+    return { paramById: byId, paramByName: byName }
+  }, [params])
+
+  const findParam = (refId: string): DeviceParameter | undefined => {
+    return (
+      paramById.get(refId) ??
+      paramByName.get(refId) ??
+      params.find((p) => p.id.endsWith(refId))
+    )
+  }
+
   const getParamConditionStatus = (p: DeviceParameter): ParamConditionStatus => {
     if (!p.depends_on) {
       return { isActive: true, ctrlParamName: '', requiredValuesText: '' }
@@ -159,7 +189,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
         : [{ param_id: p.depends_on.param_id, when_values: p.depends_on.when_values }]
 
     for (const cond of conditions) {
-      const ctrlParam = params.find((x) => x.id === cond.param_id)
+      const ctrlParam = paramById.get(cond.param_id)
       const currentVal =
         paramEdits[cond.param_id] !== undefined
           ? paramEdits[cond.param_id]
@@ -211,7 +241,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
         : [{ param_id: ko.depends_on.param_id, when_values: ko.depends_on.when_values }]
 
     for (const cond of conditions) {
-      const ctrlParam = params.find((x) => x.id === cond.param_id || x.name === cond.param_id)
+      const ctrlParam = paramById.get(cond.param_id) ?? paramByName.get(cond.param_id)
       const currentVal =
         paramEdits[cond.param_id] !== undefined
           ? paramEdits[cond.param_id]
@@ -394,9 +424,60 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
     return groups
   }, [visibleParamsForPage])
 
+  // Helper to check if a KO belongs to a specific channel
+  const koMatchesChannel = (ko: CommunicationObject, channelCode: string): boolean => {
+    if (!channelCode || channelCode === 'all') return true
+    const codeLower = channelCode.toLowerCase().trim()
+    const objText = (ko.object_text || '').toLowerCase()
+    const nameText = (ko.name || '').toLowerCase()
+    if (objText.startsWith(codeLower) || objText.includes(`(${codeLower})`) || nameText.startsWith(codeLower)) {
+      return true
+    }
+    // Check if channelCode is "Kanal A" .. "Kanal H" and KO number falls in modular block (1..40, 41..80, etc.)
+    const chIdx = channels.findIndex((c) => c.channel_code.toLowerCase() === codeLower)
+    if (chIdx >= 0 && channels.length >= 4 && kos.some((k) => k.number > 40)) {
+      const minNo = chIdx * 40 + 1
+      const maxNo = (chIdx + 1) * 40
+      if (ko.number >= minNo && ko.number <= maxNo && !objText.includes('allgemein')) {
+        return true
+      }
+    }
+    return false
+  }
+
+  // Handle saving channel name or room assignment
+  const handleSaveChannel = async (
+    ch: DeviceChannel,
+    updates: { name?: string; room_id?: string | null }
+  ) => {
+    if (!device) return
+    setSavingChannelId(ch.id)
+    try {
+      const updated = await updateDeviceChannel(device.id, ch.id, updates)
+      onUpdateDevice(updated)
+    } catch (err) {
+      console.error('Failed to update channel:', err)
+      const nextChannels: DeviceChannel[] = channels.map((c) =>
+        c.id === ch.id
+          ? {
+              ...c,
+              name: updates.name !== undefined ? updates.name : c.name,
+              room_id: updates.room_id !== undefined ? updates.room_id : c.room_id,
+            }
+          : c
+      )
+      onUpdateDevice({ ...device, channels: nextChannels })
+    } finally {
+      setSavingChannelId(null)
+    }
+  }
+
   // Filtered KOs
   const filteredKos = useMemo(() => {
     return kos.filter((ko: CommunicationObject) => {
+      if (selectedChannelFilter !== 'all' && !koMatchesChannel(ko, selectedChannelFilter)) {
+        return false
+      }
       const q = searchQuery.toLowerCase().trim()
       const gas = ko.group_addresses ?? []
       const gaIds = ko.group_address_ids ?? []
@@ -417,7 +498,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
       if (koFilter === 'unlinked') return matchesSearch && !isLinked
       return matchesSearch
     })
-  }, [kos, searchQuery, koFilter, device, paramEdits, params])
+  }, [kos, searchQuery, koFilter, selectedChannelFilter, device, paramEdits, params])
 
   // Link a GA to a KO
   const handleLinkGa = async (ko: CommunicationObject, ga: GroupAddress) => {
@@ -494,9 +575,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
           let updated = false
           for (const rule of device.assign_rules) {
             const conditionsMet = rule.conditions.every((c) => {
-              const condP = params.find(
-                (p) => p.id === c.param_id || p.name === c.param_id || p.id.endsWith(c.param_id)
-              )
+              const condP = findParam(c.param_id)
               const curVal = condP ? (next[condP.id] !== undefined ? next[condP.id] : condP.value) : ''
               return c.when_values.includes(curVal)
             })
@@ -504,9 +583,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
             if (conditionsMet) {
               let targetVal: string | undefined
               if (rule.source_param_id) {
-                const srcP = params.find(
-                  (p) => p.id === rule.source_param_id || p.name === rule.source_param_id || p.id.endsWith(rule.source_param_id!)
-                )
+                const srcP = findParam(rule.source_param_id)
                 if (srcP) {
                   targetVal = next[srcP.id] !== undefined ? next[srcP.id] : srcP.value
                 }
@@ -515,9 +592,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
               }
 
               if (targetVal !== undefined) {
-                const targetP = params.find(
-                  (p) => p.id === rule.target_param_id || p.name === rule.target_param_id || p.id.endsWith(rule.target_param_id)
-                )
+                const targetP = findParam(rule.target_param_id)
                 if (targetP) {
                   const curTargetVal = next[targetP.id] !== undefined ? next[targetP.id] : targetP.value
                   if (curTargetVal !== targetVal) {
@@ -533,7 +608,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
       }
 
       // Check if this edit affects shutter travel time (fallback sync)
-      const changedParam = params.find((p) => p.id === id)
+      const changedParam = paramById.get(id)
       if (changedParam) {
         const isMudt =
           changedParam.name.startsWith('shutter_mudt') || changedParam.id.endsWith('_P-27')
@@ -911,6 +986,53 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                   </button>
                 </div>
               </div>
+
+              {/* Channel Quick-Filter Pills (when device has multiple channels) */}
+              {channels.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5 px-1">
+                  <span className="text-[11px] font-semibold text-slate-400 mr-1">Kanal-Filter:</span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedChannelFilter('all')}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
+                      selectedChannelFilter === 'all'
+                        ? 'bg-sky-500/20 border-sky-500/50 text-sky-300 font-semibold'
+                        : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                    }`}
+                  >
+                    Alle Kanäle
+                  </button>
+                  {channels.map((ch) => {
+                    const isSelected = selectedChannelFilter === ch.channel_code
+                    const chKos = kos.filter((k) => koMatchesChannel(k, ch.channel_code))
+                    const linkedCount = chKos.filter((k) => (k.group_addresses ?? []).length > 0).length
+                    const shortLabel =
+                      ch.name && !ch.name.toLowerCase().startsWith(ch.channel_code.toLowerCase())
+                        ? `${ch.channel_code}: ${ch.name}`
+                        : ch.channel_code
+                    return (
+                      <button
+                        key={ch.id}
+                        type="button"
+                        onClick={() => setSelectedChannelFilter(isSelected ? 'all' : ch.channel_code)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors flex items-center gap-1.5 ${
+                          isSelected
+                            ? 'bg-sky-500/20 border-sky-500/50 text-sky-300 font-semibold'
+                            : 'bg-slate-900/70 border-slate-800 text-slate-300 hover:text-slate-100 hover:border-slate-700'
+                        }`}
+                        title={`${shortLabel} (${linkedCount} verknüpft / ${chKos.length} KOs)`}
+                      >
+                        <span className="truncate max-w-[160px]">{shortLabel}</span>
+                        {linkedCount > 0 && (
+                          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-emerald-950/90 text-emerald-400 border border-emerald-700/50">
+                            {linkedCount}
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
 
               {/* KOs Table or Empty State */}
               {kos.length === 0 ? (
@@ -1506,10 +1628,10 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                                         value={currentVal}
                                         disabled={!isActive}
                                         onChange={(e) => handleParamChange(p.id, e.target.value)}
-                                        className="w-full max-w-[280px] bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer truncate disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-slate-900/50"
+                                        className="w-full max-w-[280px] bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 font-medium focus:outline-none focus:border-emerald-500 cursor-pointer truncate disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-slate-900/50 shadow-inner"
                                       >
                                         {p.enum_options.map((opt) => (
-                                          <option key={opt.value} value={opt.value}>
+                                          <option key={opt.value} value={opt.value} className="bg-slate-900 text-slate-100">
                                             {(locale === 'en' && opt.text_en) ? opt.text_en : opt.text}
                                           </option>
                                         ))}
@@ -1520,10 +1642,10 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                                         value={currentVal}
                                         disabled={!isActive}
                                         onChange={(e) => handleParamChange(p.id, e.target.value)}
-                                        className="w-full max-w-[280px] bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer truncate disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-slate-900/50"
+                                        className="w-full max-w-[280px] bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 font-medium focus:outline-none focus:border-emerald-500 cursor-pointer truncate disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-slate-900/50 shadow-inner"
                                       >
                                         {p.options.map((opt) => (
-                                          <option key={opt} value={opt}>
+                                          <option key={opt} value={opt} className="bg-slate-900 text-slate-100">
                                             {opt}
                                           </option>
                                         ))}
@@ -1598,28 +1720,160 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
 
           {activeTab === 'channels' && (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="p-3 rounded-xl bg-indigo-950/20 border border-indigo-500/20 text-xs text-slate-300 flex items-center justify-between gap-3">
+                <div>
+                  <span className="font-semibold text-indigo-300">Kanal-Zuordnung & Verwendung: </span>
+                  <span>
+                    Ordnen Sie jedem Aktor-Kanal seinen Zielraum und seine Bezeichnung zu. Über{' '}
+                    <span className="font-semibold text-sky-400">„KOs & GAs öffnen“</span> gelangen Sie direkt zu den Kommunikationsobjekten des jeweiligen Kanals.
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {channels.map((ch) => {
-                  const room = project?.rooms?.find((r) => r.id === ch.room_id)
+                  const chKos = kos.filter((k) => koMatchesChannel(k, ch.channel_code))
+                  const linkedKos = chKos.filter((k) => (k.group_addresses ?? []).length > 0)
+                  const editedName = channelNameEdits[ch.id] !== undefined ? channelNameEdits[ch.id] : ch.name
+                  const isNameDirty = editedName.trim() !== ch.name.trim()
+                  const isSavingThis = savingChannelId === ch.id
+
                   return (
                     <div
                       key={ch.id}
-                      className="p-3 rounded-xl border border-slate-800 bg-slate-950/30 space-y-2"
+                      className="p-4 rounded-xl border border-slate-800 bg-slate-950/40 hover:border-slate-700/80 transition-colors space-y-3 flex flex-col justify-between"
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-xs font-bold text-sky-400 bg-sky-950/80 px-2 py-0.5 rounded border border-sky-800/40">
-                          {ch.channel_code}
-                        </span>
-                        <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
-                          {ch.channel_type}
-                        </span>
+                      <div className="space-y-3">
+                        {/* Top row: Channel badge, type, and quick jump to KOs */}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-xs font-bold text-sky-400 bg-sky-950/80 px-2.5 py-0.5 rounded border border-sky-800/40">
+                              {ch.channel_code}
+                            </span>
+                            <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
+                              {ch.channel_type}
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedChannelFilter(ch.channel_code)
+                              setKoFilter('all')
+                              setActiveTab('kos')
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/30 transition-colors"
+                            title={`Kommunikationsobjekte für ${ch.channel_code} anzeigen`}
+                          >
+                            <Layers className="w-3 h-3" />
+                            <span>
+                              KOs & GAs ({linkedKos.length}/{chKos.length})
+                            </span>
+                            <ArrowUpRight className="w-3 h-3" />
+                          </button>
+                        </div>
+
+                        {/* Channel Name Input */}
+                        <div className="space-y-1">
+                          <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                            Kanal-Bezeichnung (Funktion / Heizkreis / Leuchte)
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={editedName}
+                              onChange={(e) =>
+                                setChannelNameEdits((prev) => ({
+                                  ...prev,
+                                  [ch.id]: e.target.value,
+                                }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && isNameDirty) {
+                                  handleSaveChannel(ch, { name: editedName.trim() })
+                                }
+                              }}
+                              placeholder={ch.channel_code}
+                              className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 font-medium focus:outline-none focus:border-sky-500"
+                            />
+                            {isNameDirty && (
+                              <button
+                                type="button"
+                                disabled={isSavingThis}
+                                onClick={() => handleSaveChannel(ch, { name: editedName.trim() })}
+                                className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1 shrink-0 transition-colors"
+                                title="Bezeichnung speichern"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Speichern</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Room Selector Dropdown */}
+                        <div className="flex items-center justify-between gap-3 pt-1">
+                          <span className="text-xs text-slate-400 shrink-0">Zugewiesener Raum:</span>
+                          <select
+                            value={ch.room_id || ''}
+                            disabled={isSavingThis}
+                            onChange={(e) => {
+                              const val = e.target.value || null
+                              handleSaveChannel(ch, { room_id: val })
+                            }}
+                            className="flex-1 max-w-[220px] bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 font-medium focus:outline-none focus:border-indigo-500 cursor-pointer"
+                          >
+                            <option value="" className="bg-slate-900 text-slate-400">
+                              — Nicht zugewiesen —
+                            </option>
+                            {(project?.rooms ?? []).map((r) => (
+                              <option key={r.id} value={r.id} className="bg-slate-900 text-slate-100">
+                                {r.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       </div>
-                      <div className="text-xs font-semibold text-slate-200">{ch.name}</div>
-                      <div className="text-[11px] text-slate-400 flex items-center justify-between pt-1 border-t border-slate-800/60">
-                        <span>Zugewiesener Raum:</span>
-                        <span className="text-slate-200 font-medium">
-                          {room ? room.name : '— (Nicht zugewiesen)'}
-                        </span>
+
+                      {/* Linked Group Addresses Preview */}
+                      <div className="pt-2.5 border-t border-slate-800/70 space-y-1.5">
+                        <div className="flex items-center justify-between text-[10px] text-slate-400">
+                          <span>Verknüpfte Gruppenadressen auf {ch.channel_code}:</span>
+                          <span className="font-mono text-slate-300">{linkedKos.length} aktiv</span>
+                        </div>
+                        {linkedKos.length === 0 ? (
+                          <div className="text-[11px] text-slate-500 italic">
+                            Noch keine Gruppenadressen auf diesem Kanal verknüpft.
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto pr-1">
+                            {linkedKos.slice(0, 8).map((ko) =>
+                              (ko.group_addresses ?? []).map((gaAddr) => {
+                                const gaObj = allGas.find((g) => g.address === gaAddr)
+                                return (
+                                  <span
+                                    key={`${ko.number}-${gaAddr}`}
+                                    className="inline-flex items-center gap-1 font-mono text-[10px] bg-slate-900 border border-slate-700/80 text-sky-300 px-1.5 py-0.5 rounded"
+                                    title={`KO #${ko.number} (${ko.function_text || ko.name}): ${gaObj?.name || gaAddr}`}
+                                  >
+                                    <span className="text-slate-400">#{ko.number}</span>
+                                    <span className="font-bold">{gaAddr}</span>
+                                    {gaObj && (
+                                      <span className="font-sans text-slate-400 truncate max-w-[100px]">
+                                        {gaObj.name}
+                                      </span>
+                                    )}
+                                  </span>
+                                )
+                              })
+                            )}
+                            {linkedKos.length > 8 && (
+                              <span className="text-[10px] text-slate-400 px-1.5 py-0.5">
+                                +{linkedKos.length - 8} weitere…
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                   )

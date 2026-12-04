@@ -15,6 +15,7 @@ import {
   CatalogProduct,
   CatalogProductSummary,
   KnxDevice,
+  FunctionBlock,
   WireConnection,
   GroupAddress,
   DeviceLiveStateResult,
@@ -114,8 +115,50 @@ export async function updateDevicePosition(
   return res.json()
 }
 
-export async function triggerAutoRoute(): Promise<Project> {
-  const res = await fetch(`${API_BASE}/project/auto-route`, {
+export interface DeviceKoLinksDelta {
+  device_id: string
+  ko_number: number
+  group_addresses: string[]
+  group_address_ids: string[]
+}
+
+export interface AutoRouteSlimResponse {
+  blocks: FunctionBlock[]
+  connections: WireConnection[]
+  group_addresses: GroupAddress[]
+  device_ko_links: DeviceKoLinksDelta[]
+}
+
+export async function patchNodePositions(
+  positions: { id: string; x: number; y: number }[]
+): Promise<{ ok: boolean; updated: number }> {
+  const res = await fetch(`${API_BASE}/project/positions`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ positions }),
+  })
+  if (!res.ok) {
+    throw new Error(`Failed to patch node positions: ${res.statusText}`)
+  }
+  return res.json()
+}
+
+export async function addProjectBlock(
+  block: FunctionBlock
+): Promise<{ block: FunctionBlock; group_addresses: GroupAddress[] }> {
+  const res = await fetch(`${API_BASE}/project/blocks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(block),
+  })
+  if (!res.ok) {
+    throw new Error(`Failed to add block: ${res.statusText}`)
+  }
+  return res.json()
+}
+
+export async function triggerAutoRoute(): Promise<AutoRouteSlimResponse> {
+  const res = await fetch(`${API_BASE}/project/auto-route?slim=1`, {
     method: 'POST',
   })
   if (!res.ok) {
@@ -655,11 +698,36 @@ export async function updateDeviceParameters(
   return res.json()
 }
 
+export async function updateDeviceChannel(
+  deviceId: string,
+  channelId: string,
+  payload: {
+    name?: string
+    room_id?: string | null
+    position?: { x: number; y: number } | null
+  }
+): Promise<KnxDevice> {
+  const res = await fetch(`${API_BASE}/devices/${deviceId}/channels/${channelId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }))
+    throw new Error(err.error || `Kanal-Aktualisierung fehlgeschlagen: ${res.statusText}`)
+  }
+  return res.json()
+}
+
 export interface ConnectPinsResponse {
   success: boolean
   connection: WireConnection
   group_address?: GroupAddress | null
-  project: Project
+  project?: Project
+  blocks?: FunctionBlock[]
+  connections?: WireConnection[]
+  group_addresses?: GroupAddress[]
+  device_ko_links?: DeviceKoLinksDelta[]
 }
 
 export async function connectPins(
@@ -669,7 +737,7 @@ export async function connectPins(
   toPin: string,
   connectionId?: string
 ): Promise<ConnectPinsResponse> {
-  const res = await fetch(`${API_BASE}/wiring/connect`, {
+  const res = await fetch(`${API_BASE}/wiring/connect?slim=1`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -687,7 +755,7 @@ export async function connectPins(
   return res.json()
 }
 
-export async function disconnectPins(connectionId: string): Promise<{ success: boolean; project: Project }> {
+export async function disconnectPins(connectionId: string): Promise<{ success: boolean; connection_id?: string; project?: Project }> {
   const res = await fetch(`${API_BASE}/wiring/disconnect`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -696,6 +764,19 @@ export async function disconnectPins(connectionId: string): Promise<{ success: b
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }))
     throw new Error(err.error || `Trennen fehlgeschlagen: ${res.statusText}`)
+  }
+  return res.json()
+}
+
+export async function disconnectPinsBatch(connectionIds: string[]): Promise<{ success: boolean; removed_count: number }> {
+  const res = await fetch(`${API_BASE}/wiring/disconnect-batch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ connection_ids: connectionIds }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }))
+    throw new Error(err.error || `Batch-Trennen fehlgeschlagen: ${res.statusText}`)
   }
   return res.json()
 }
@@ -983,11 +1064,12 @@ export async function fetchStorageView(project?: string): Promise<ProjectViewSta
 
 export async function saveStorageView(viewData: ProjectViewState, project?: string): Promise<void> {
   const payload = { ...viewData, ...(project ? { project } : {}) }
-  await fetch(`${API_BASE}/storage/view`, {
+  const res = await fetch(`${API_BASE}/storage/view`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   })
+  if (!res.ok) throw new Error('Fehler beim Speichern der Ansicht')
 }
 
 // =========================================================================
@@ -996,21 +1078,25 @@ export async function saveStorageView(viewData: ProjectViewState, project?: stri
 
 export async function startBusRecorder(): Promise<{ status: string }> {
   const res = await fetch(`${API_BASE}/bus/recorder/start`, { method: 'POST' })
+  if (!res.ok) throw new Error('Fehler beim Starten des Bus-Rekorders')
   return res.json()
 }
 
 export async function stopBusRecorder(): Promise<{ status: string }> {
   const res = await fetch(`${API_BASE}/bus/recorder/stop`, { method: 'POST' })
+  if (!res.ok) throw new Error('Fehler beim Stoppen des Bus-Rekorders')
   return res.json()
 }
 
 export async function pauseBusRecorder(): Promise<{ status: string }> {
   const res = await fetch(`${API_BASE}/bus/recorder/pause`, { method: 'POST' })
+  if (!res.ok) throw new Error('Fehler beim Pausieren des Bus-Rekorders')
   return res.json()
 }
 
 export async function clearBusRecorder(): Promise<{ status: string }> {
   const res = await fetch(`${API_BASE}/bus/recorder/clear`, { method: 'POST' })
+  if (!res.ok) throw new Error('Fehler beim Leeren des Bus-Rekorders')
   return res.json()
 }
 

@@ -222,7 +222,7 @@ pub fn build_cemi_t_ack(target_ia: u16, seq: u8) -> Vec<u8> {
     cemi
 }
 
-/// Builds point-to-point A_DeviceDescriptor_Read cEMI frame (Message Code 0x11, APCI 0x0000 | desc_type)
+/// Builds point-to-point A_DeviceDescriptor_Read cEMI frame (Message Code 0x11, APCI 0x0300 | desc_type)
 /// When `connection_oriented` is true, sends Numbered Data Packet (NDP, TPCI: 0x40). Otherwise UDP (0x00).
 pub fn build_cemi_device_descriptor_read(target_ia: u16, desc_type: u8) -> Vec<u8> {
     build_cemi_device_descriptor_read_ex(target_ia, desc_type, true)
@@ -238,7 +238,7 @@ pub fn build_cemi_device_descriptor_read_ex(target_ia: u16, desc_type: u8, conne
     cemi.extend_from_slice(&[0x00, 0x00]); // Source
     cemi.extend_from_slice(&target_ia.to_be_bytes()); // Destination IA
     cemi.push(0x01); // Data length = 1
-    cemi.push(if connection_oriented { 0x40 } else { 0x00 }); // TPCI: 0x40 (NDP) or 0x00 (UDP)
+    cemi.push((if connection_oriented { 0x40 } else { 0x00 }) | 0x03); // TPCI + APCI bits 9..8: 0x03
     cemi.push(desc_type & 0x3F); // APCI bits 7..6: 0x00, Descriptor type in lower 6 bits
     cemi
 }
@@ -341,10 +341,10 @@ pub fn build_cemi_memory_write_connected(
     address: u16,
     data: &[u8],
 ) -> Vec<u8> {
-    let count = (data.len() as u8).clamp(1, 64) & 0x3F;
-    let mut payload = Vec::with_capacity(2 + data.len());
+    let count = (data.len().min(63) as u8).max(1);
+    let mut payload = Vec::with_capacity(2 + count as usize);
     payload.extend_from_slice(&address.to_be_bytes());
-    payload.extend_from_slice(data);
+    payload.extend_from_slice(&data[..count as usize]);
     build_cemi_t_data_connected(target_ia, seq, 0x0280 | count as u16, &payload)
 }
 
@@ -355,7 +355,7 @@ pub fn build_cemi_memory_read_connected(
     address: u16,
     count: u8,
 ) -> Vec<u8> {
-    let count_clamped = count.clamp(1, 64) & 0x3F;
+    let count_clamped = count.clamp(1, 63);
     let payload = address.to_be_bytes();
     build_cemi_t_data_connected(target_ia, seq, 0x0200 | count_clamped as u16, &payload)
 }
@@ -383,7 +383,7 @@ pub fn build_cemi_restart(target_ia: u16) -> Vec<u8> {
 /// Builds point-to-point A_Memory_Read cEMI frame (Message Code 0x11, APCI 0x0200 | count)
 /// Data length = 3 (1 byte APCI/count + 2 bytes address)
 pub fn build_cemi_memory_read(target_ia: u16, address: u16, count: u8) -> Vec<u8> {
-    let count_clamped = count.clamp(1, 64) & 0x3F;
+    let count_clamped = count.clamp(1, 63);
     let mut cemi = Vec::with_capacity(14);
     cemi.push(0x11); // Message Code: L_Data.req
     cemi.push(0x00); // Additional Info len = 0
@@ -399,10 +399,10 @@ pub fn build_cemi_memory_read(target_ia: u16, address: u16, count: u8) -> Vec<u8
 }
 
 /// Builds point-to-point A_Memory_Write cEMI frame (Message Code 0x11, APCI 0x0280 | count)
-/// Data length = 3 + data.len() (1 byte APCI/count + 2 bytes address + data bytes)
+/// Data length = 3 + count (1 byte APCI/count + 2 bytes address + data bytes)
 pub fn build_cemi_memory_write(target_ia: u16, address: u16, data: &[u8]) -> Vec<u8> {
-    let count = (data.len() as u8).clamp(1, 64) & 0x3F;
-    let mut cemi = Vec::with_capacity(14 + data.len());
+    let count = (data.len().min(63) as u8).max(1);
+    let mut cemi = Vec::with_capacity(14 + count as usize);
     cemi.push(0x11); // Message Code: L_Data.req
     cemi.push(0x00); // Additional Info len = 0
     cemi.push(0xB2); // Control 1: System Priority, Ack requested
@@ -413,7 +413,7 @@ pub fn build_cemi_memory_write(target_ia: u16, address: u16, data: &[u8]) -> Vec
     cemi.push(0x42); // TPCI: 0x40 (NDP) | APCI bits 9..8: 0x02
     cemi.push(0x80 | count); // APCI bits 7..6: 0x02 (0x80 = write), lower 6 bits: count
     cemi.extend_from_slice(&address.to_be_bytes()); // Memory address
-    cemi.extend_from_slice(data); // Payload bytes
+    cemi.extend_from_slice(&data[..count as usize]); // Payload bytes
     cemi
 }
 
@@ -778,7 +778,8 @@ pub fn parse_tunnelling_request(buf: &[u8]) -> Option<(u8, u8, KnxTelegram)> {
     };
 
     let data_len = cemi[base + 6] as usize;
-    if cemi.len() < base + 8 + data_len.saturating_sub(1) {
+    let end = base + 8 + data_len;
+    if cemi.len() < end {
         return None;
     }
 
@@ -790,8 +791,8 @@ pub fn parse_tunnelling_request(buf: &[u8]) -> Option<(u8, u8, KnxTelegram)> {
 
     let (tg_type, dpt, value_raw, value_fmt) = if !is_group {
         // Management / Point-to-Point telegram
-        let payload = if cemi.len() >= base + 9 {
-            cemi[base + 9..base + 8 + data_len].to_vec()
+        let payload = if data_len > 1 && cemi.len() >= end {
+            cemi[base + 9..end].to_vec()
         } else {
             vec![]
         };
@@ -807,7 +808,7 @@ pub fn parse_tunnelling_request(buf: &[u8]) -> Option<(u8, u8, KnxTelegram)> {
                 "Unbekannt".to_string()
             };
             ("Addr-Write", "Mgmt", payload, format!("Physikalische Adresse schreiben: {}", target_addr_str))
-        } else if (apci_high & 0x03 == 0x00) && (apci_low & 0xC0 == 0x40) && data_len >= 3 {
+        } else if (apci_high & 0x03 == 0x03) && (apci_low & 0xC0 == 0x40) && data_len >= 3 {
             let mask = if payload.len() >= 2 {
                 u16::from_be_bytes([payload[0], payload[1]])
             } else {
@@ -815,7 +816,7 @@ pub fn parse_tunnelling_request(buf: &[u8]) -> Option<(u8, u8, KnxTelegram)> {
             };
             let (desc, hex_str) = decode_mask_version(mask);
             ("Descriptor-Resp", "Mgmt", payload, format!("{} ({})", desc, hex_str))
-        } else if (apci_high & 0x03 == 0x00) && (apci_low & 0xC0 == 0x00) && (apci_low & 0x3F <= 2) {
+        } else if (apci_high & 0x03 == 0x03) && (apci_low & 0xC0 == 0x00) && (apci_low & 0x3F <= 2) {
             ("Descriptor-Read", "Mgmt", vec![], format!("Gerätedeskriptor Typ {} lesen", apci_low & 0x3F))
         } else if (apci_high & 0x03 == 0x02) && (apci_low & 0xC0 == 0x00) {
             let count = apci_low & 0x3F;
@@ -856,8 +857,8 @@ pub fn parse_tunnelling_request(buf: &[u8]) -> Option<(u8, u8, KnxTelegram)> {
             )
         } else {
             // Multi-byte data starts at offset base + 9
-            let payload = if cemi.len() >= base + 9 {
-                cemi[base + 9..base + 8 + data_len].to_vec()
+            let payload = if data_len > 1 && cemi.len() >= end {
+                cemi[base + 9..end].to_vec()
             } else {
                 vec![]
             };
@@ -896,7 +897,10 @@ pub fn parse_tunnelling_request(buf: &[u8]) -> Option<(u8, u8, KnxTelegram)> {
 pub fn encode_knx_float2(value: f32) -> [u8; 2] {
     let sign = if value < 0.0 { 0x8000 } else { 0x0000 };
     let abs_val = value.abs() * 100.0;
-    let mut mantissa = abs_val as i32;
+    let mut mantissa = abs_val.round() as i32;
+    if mantissa == 0 {
+        return [0x00, 0x00];
+    }
     let mut exponent = 0i32;
 
     while mantissa > 2047 && exponent < 15 {
@@ -948,6 +952,7 @@ pub enum ActiveTransport {
 }
 
 struct ActiveConnection {
+    generation: u64,
     channel_id: u8,
     gateway_ip: Ipv4Addr,
     gateway_port: u16,
@@ -955,12 +960,14 @@ struct ActiveConnection {
     seq_counter: AtomicU8,
     assigned_ia: String,
     gateway_name: String,
+    tasks: Vec<tokio::task::JoinHandle<()>>,
 }
 
 pub struct KnxNetManager {
     simulator: Arc<Simulator>,
     socket: Arc<Mutex<Option<Arc<UdpSocket>>>>,
     connection: Arc<RwLock<Option<ActiveConnection>>>,
+    next_generation: Arc<AtomicU64>,
     telegrams_sent: Arc<AtomicU64>,
     telegrams_received: Arc<AtomicU64>,
     last_heartbeat: Arc<RwLock<Option<String>>>,
@@ -974,6 +981,7 @@ impl KnxNetManager {
             simulator,
             socket: Arc::new(Mutex::new(None)),
             connection: Arc::new(RwLock::new(None)),
+            next_generation: Arc::new(AtomicU64::new(1)),
             telegrams_sent: Arc::new(AtomicU64::new(0)),
             telegrams_received: Arc::new(AtomicU64::new(0)),
             last_heartbeat: Arc::new(RwLock::new(None)),
@@ -1089,10 +1097,9 @@ impl KnxNetManager {
                 return Err(format!("SECURE_WRAPPER for CONNECT_RESPONSE too short: {}", wrap_len));
             }
             let mut wrap_rest = vec![0u8; wrap_len - 6];
-            sec_session
-                .stream
-                .read_exact(&mut wrap_rest)
+            tokio::time::timeout(Duration::from_millis(4000), sec_session.stream.read_exact(&mut wrap_rest))
                 .await
+                .map_err(|_| "Gateway timed out waiting for CONNECT_RESPONSE body".to_string())?
                 .map_err(|e| format!("Read error: {}", e))?;
 
             let mut full_wrap = Vec::with_capacity(wrap_len);
@@ -1130,40 +1137,49 @@ impl KnxNetManager {
 
             let (reader, writer) = sec_session.stream.into_split();
             let writer = Arc::new(Mutex::new(writer));
+            let gen = self.next_generation.fetch_add(1, Ordering::SeqCst);
+
+            let tasks = self.spawn_secure_tcp_listener_and_heartbeat(
+                gen,
+                reader,
+                writer.clone(),
+                sec_session.session_key,
+                sec_session.session_id,
+                seq_out.clone(),
+                CLIENT_SERIAL,
+                channel_id,
+            );
 
             let active = ActiveConnection {
+                generation: gen,
                 channel_id,
                 gateway_ip: target_ip,
                 gateway_port: port,
                 transport: ActiveTransport::SecureTcp {
-                    writer: writer.clone(),
+                    writer,
                     session_key: sec_session.session_key,
                     session_id: sec_session.session_id,
-                    seq_out: seq_out.clone(),
+                    seq_out,
                     serial: CLIENT_SERIAL,
                 },
                 seq_counter: AtomicU8::new(0),
                 assigned_ia: assigned_ia.clone(),
                 gateway_name: format!("KNX Secure Gateway {}", target_ip),
+                tasks,
             };
 
             {
                 let mut conn_guard = self.connection.write().await;
+                if let Some(old) = conn_guard.take() {
+                    for h in old.tasks {
+                        h.abort();
+                    }
+                }
                 *conn_guard = Some(active);
             }
 
             let now_str = Utc::now().format("%H:%M:%S").to_string();
             *self.last_heartbeat.write().await = Some(now_str);
-
-            self.spawn_secure_tcp_listener_and_heartbeat(
-                reader,
-                writer,
-                sec_session.session_key,
-                sec_session.session_id,
-                seq_out,
-                CLIENT_SERIAL,
-                channel_id,
-            );
 
             Ok(format!(
                 "Erfolgreich verbunden über KNX IP Secure mit {} (Kanal {}, IA {})",
@@ -1235,7 +1251,11 @@ impl KnxNetManager {
                 channel_id, assigned_ia, data_endpoint
             );
 
+            let gen = self.next_generation.fetch_add(1, Ordering::SeqCst);
+            let tasks = self.spawn_listener_and_heartbeat(gen, socket.clone(), channel_id, target_addr);
+
             let active = ActiveConnection {
+                generation: gen,
                 channel_id,
                 gateway_ip: target_ip,
                 gateway_port: port,
@@ -1246,21 +1266,25 @@ impl KnxNetManager {
                 seq_counter: AtomicU8::new(0),
                 assigned_ia: assigned_ia.clone(),
                 gateway_name: format!("KNX Gateway {}", target_ip),
+                tasks,
             };
 
             {
                 let mut conn_guard = self.connection.write().await;
+                if let Some(old) = conn_guard.take() {
+                    for h in old.tasks {
+                        h.abort();
+                    }
+                }
                 *conn_guard = Some(active);
             }
             {
                 let mut sock_guard = self.socket.lock().await;
-                *sock_guard = Some(socket.clone());
+                *sock_guard = Some(socket);
             }
 
             let now_str = Utc::now().format("%H:%M:%S").to_string();
             *self.last_heartbeat.write().await = Some(now_str);
-
-            self.spawn_listener_and_heartbeat(socket, channel_id, target_addr);
 
             Ok(format!(
                 "Erfolgreich verbunden mit KNX Gateway {} (Kanal {}, IA {})",
@@ -1278,6 +1302,9 @@ impl KnxNetManager {
         };
 
         if let Some(conn) = conn_opt {
+            for h in conn.tasks {
+                h.abort();
+            }
             match conn.transport {
                 ActiveTransport::PlainUdp { data_endpoint, .. } => {
                     if let Some(sock) = sock_opt {
@@ -1421,6 +1448,7 @@ impl KnxNetManager {
     #[allow(clippy::too_many_arguments)]
     fn spawn_secure_tcp_listener_and_heartbeat(
         &self,
+        generation: u64,
         mut reader: tokio::net::tcp::OwnedReadHalf,
         writer: Arc<Mutex<tokio::net::tcp::OwnedWriteHalf>>,
         session_key: [u8; 16],
@@ -1428,7 +1456,7 @@ impl KnxNetManager {
         seq_out: Arc<AtomicU64>,
         serial: [u8; 6],
         channel_id: u8,
-    ) {
+    ) -> Vec<tokio::task::JoinHandle<()>> {
         let simulator = self.simulator.clone();
         let connection = self.connection.clone();
         let telegrams_received = self.telegrams_received.clone();
@@ -1439,12 +1467,13 @@ impl KnxNetManager {
         let conn_clone = connection.clone();
         let writer_clone = writer.clone();
         let seq_clone = seq_out.clone();
-        tokio::spawn(async move {
+        let last_hb_clone = last_heartbeat.clone();
+        let rx_handle = tokio::spawn(async move {
             let mut hdr_buf = [0u8; 6];
             loop {
                 {
                     let guard = conn_clone.read().await;
-                    if guard.is_none() {
+                    if guard.as_ref().is_none_or(|c| c.generation != generation) {
                         break;
                     }
                 }
@@ -1464,7 +1493,11 @@ impl KnxNetManager {
                 }
 
                 let mut body_buf = vec![0u8; total_len - 6];
-                if reader.read_exact(&mut body_buf).await.is_err() {
+                if !matches!(
+                    tokio::time::timeout(Duration::from_millis(4000), reader.read_exact(&mut body_buf)).await,
+                    Ok(Ok(_))
+                ) {
+                    warn!("Secure TCP body read failed or timed out");
                     break;
                 }
 
@@ -1518,7 +1551,7 @@ impl KnxNetManager {
                                     }
                                     SERVICE_CONNECTIONSTATE_RES => {
                                         let now_str = Utc::now().format("%H:%M:%S").to_string();
-                                        *last_heartbeat.write().await = Some(now_str);
+                                        *last_hb_clone.write().await = Some(now_str);
                                     }
                                     other => {
                                         debug!("Secure Inner Service 0x{:04X}, len={}", other, dec.len());
@@ -1557,20 +1590,31 @@ impl KnxNetManager {
                     debug!("TUNNELLING_ACK (plain) from gateway: ch={}, seq={}, status=0x{:02X}", ch, seq, status);
                 } else if service == SERVICE_CONNECTIONSTATE_RES {
                     let now_str = Utc::now().format("%H:%M:%S").to_string();
-                    *last_heartbeat.write().await = Some(now_str);
+                    *last_hb_clone.write().await = Some(now_str);
                 } else {
                     debug!("Received plain service 0x{:04X}, len={}", service, total_len);
                 }
             }
+
+            // Clear stale active connection on EOF/error if it still belongs to this generation
+            let mut guard = conn_clone.write().await;
+            if guard.as_ref().is_some_and(|c| c.generation == generation) {
+                if let Some(old) = guard.take() {
+                    for h in old.tasks {
+                        h.abort();
+                    }
+                }
+                *last_hb_clone.write().await = None;
+            }
         });
 
         // 2. TCP Secure Heartbeat Loop
-        tokio::spawn(async move {
+        let hb_handle = tokio::spawn(async move {
             loop {
                 sleep(Duration::from_secs(30)).await;
                 {
                     let guard = connection.read().await;
-                    if guard.is_none() {
+                    if guard.as_ref().is_none_or(|c| c.generation != generation) {
                         break;
                     }
                 }
@@ -1590,15 +1634,18 @@ impl KnxNetManager {
                 }
             }
         });
+
+        vec![rx_handle, hb_handle]
     }
 
     /// Background task for listening to incoming bus telegrams and maintaining connection state ping
     fn spawn_listener_and_heartbeat(
         &self,
+        generation: u64,
         socket: Arc<UdpSocket>,
         channel_id: u8,
         ctrl_endpoint: SocketAddr,
-    ) {
+    ) -> Vec<tokio::task::JoinHandle<()>> {
         let simulator = self.simulator.clone();
         let connection = self.connection.clone();
         let socket_rx = socket.clone();
@@ -1607,13 +1654,13 @@ impl KnxNetManager {
         let tx_cemi = self.tx_cemi.clone();
 
         // 1. Receiver Loop
-        tokio::spawn(async move {
+        let rx_handle = tokio::spawn(async move {
             let mut buf = [0u8; 1024];
             loop {
                 // Check if connection is still active
                 {
                     let conn_guard = connection.read().await;
-                    if conn_guard.is_none() {
+                    if conn_guard.as_ref().is_none_or(|c| c.generation != generation) {
                         break;
                     }
                 }
@@ -1656,14 +1703,14 @@ impl KnxNetManager {
         });
 
         // 2. Heartbeat Ping Loop (every 30 seconds)
-        let socket_ping = socket.clone();
+        let socket_ping = socket;
         let connection_ping = self.connection.clone();
-        tokio::spawn(async move {
+        let hb_handle = tokio::spawn(async move {
             loop {
                 sleep(Duration::from_secs(30)).await;
                 let is_active = {
                     let conn_guard = connection_ping.read().await;
-                    conn_guard.is_some()
+                    conn_guard.as_ref().is_some_and(|c| c.generation == generation)
                 };
                 if !is_active {
                     break;
@@ -1674,6 +1721,8 @@ impl KnxNetManager {
                 let _ = socket_ping.send_to(&ping_pkt, &ctrl_endpoint).await;
             }
         });
+
+        vec![rx_handle, hb_handle]
     }
 
     /// Returns current connection status
@@ -1768,9 +1817,44 @@ mod tests {
 
         let desc_read = build_cemi_device_descriptor_read(0x110A, 0);
         assert_eq!(desc_read[6..8], [0x11, 0x0A]); // Target 1.1.10
+        assert_eq!(desc_read[9], 0x43); // NDP + APCI high bits 0x03
+        assert_eq!(desc_read[10], 0x00); // Descriptor type 0
 
         let prop_read = build_cemi_property_value_read(0x110A, 0, 11, 1, 1);
         assert_eq!(prop_read[9..11], [0x03, 0xD5]); // APCI 0x03D5
+    }
+
+    #[test]
+    fn test_phase1_knx_float2_memory_count_and_cemi_parser_safety() {
+        // 1. Small negative float must encode to 0.00 ([0x00, 0x00]), never -20.48 (0x8000)
+        assert_eq!(encode_knx_float2(-0.001), [0x00, 0x00]);
+        assert_eq!(decode_knx_float2(encode_knx_float2(-0.001)), 0.0);
+
+        // 2. count == 64 must clamp to 63, never wrap to 0
+        let mem_read = build_cemi_memory_read(0x1101, 0x0100, 64);
+        assert_eq!(mem_read[10] & 0x3F, 63);
+        let mem_read_conn = build_cemi_memory_read_connected(0x1101, 1, 0x0100, 64);
+        assert_eq!(mem_read_conn[10] & 0x3F, 63);
+
+        // 3. parse_tunnelling_request must not panic on data_len == 0 or truncated frames
+        let t_ack_frame = [
+            0x06, 0x10, 0x04, 0x20, 0x00, 0x14, // KNX/IP header (20 bytes)
+            0x04, 0x01, 0x00, 0x00,             // Conn header
+            0x29, 0x00, 0xB0, 0x60,             // L_Data.ind, add_info=0, ctrl1, ctrl2 (IA)
+            0x11, 0x01, 0x11, 0xFC,             // src 1.1.1, dest 1.1.252
+            0x00, 0xC2,                         // data_len = 0, T_ACK
+        ];
+        let parsed = parse_tunnelling_request(&t_ack_frame);
+        assert!(parsed.is_some());
+
+        let short_frame = [
+            0x06, 0x10, 0x04, 0x20, 0x00, 0x14,
+            0x04, 0x01, 0x00, 0x00,
+            0x29, 0x00, 0xB0, 0xE0,
+            0x11, 0x01, 0x09, 0x01,
+            0x05, 0x00, // Claims data_len=5, but truncated
+        ];
+        assert!(parse_tunnelling_request(&short_frame).is_none());
     }
 }
 

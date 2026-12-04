@@ -73,11 +73,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [selectedWidgetId, setSelectedWidgetId] = useState<string | null>(null)
   const [isOrthoSnap, setIsOrthoSnap] = useState(true)
 
-  // Cache live GA values from telegrams
+  // Cache live GA values from telegrams (index 0 is newest)
   const gaLiveValues = useMemo(() => {
     const map = new Map<string, string>()
     latestTelegrams.forEach((t) => {
-      map.set(t.destination, t.value_formatted)
+      if (!map.has(t.destination)) {
+        map.set(t.destination, t.value_formatted)
+      }
     })
     return map
   }, [latestTelegrams])
@@ -212,6 +214,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // Keyboard navigation & deletion
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
       if (e.key === 'Escape') {
         setDrawingWallStart(null)
         setSelectedWallId(null)

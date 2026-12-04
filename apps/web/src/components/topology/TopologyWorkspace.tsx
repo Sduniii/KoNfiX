@@ -164,10 +164,11 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
         setHealthReport(diagReport)
       }
       // Select first line if none selected
-      if (!selectedLineId && res.topology.areas.length > 0) {
+      if (res.topology.areas.length > 0) {
         const firstArea = res.topology.areas[0]
         if (firstArea.lines.length > 0) {
-          setSelectedLineId(firstArea.lines[0].id)
+          const firstLineId = firstArea.lines[0].id
+          setSelectedLineId((prev) => prev ?? firstLineId)
         }
       }
     } catch (err) {
@@ -176,11 +177,23 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
       setLoading(false)
       setLoadingHealth(false)
     }
-  }, [selectedLineId])
+  }, [])
+
+  const deviceCountByLine = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const d of project?.devices ?? []) {
+      const lastDot = d.individual_address.lastIndexOf('.')
+      if (lastDot > 0) {
+        const lineAddr = d.individual_address.slice(0, lastDot)
+        map.set(lineAddr, (map.get(lineAddr) ?? 0) + 1)
+      }
+    }
+    return map
+  }, [project?.devices])
 
   useEffect(() => {
     loadTopologyData()
-  }, [])
+  }, [loadTopologyData])
 
   // Load Filter Table when selected line changes
   useEffect(() => {
@@ -527,8 +540,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                 <div className="divide-y divide-slate-800/50">
                   {area.lines.map((line) => {
                     const isSelected = selectedLineId === line.id
-                    const devCount =
-                      project?.devices.filter((d) => d.individual_address.startsWith(`${line.address}.`)).length ?? 0
+                    const devCount = deviceCountByLine.get(line.address) ?? 0
                     const hasCoupler = line.coupler_device_id !== null
 
                     return (

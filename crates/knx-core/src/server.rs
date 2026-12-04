@@ -13,7 +13,7 @@ use axum::{
     },
     http::{header, HeaderMap, Method, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, patch, post},
     Json, Router,
 };
 use base64::prelude::*;
@@ -22,6 +22,7 @@ use futures_util::{SinkExt, StreamExt};
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -50,6 +51,9 @@ pub struct AppState {
     pub programming: Arc<ProgrammingJobManager>,
     pub storage: Arc<StorageManager>,
     pub recorder: Arc<RwLock<TelegramRecorder>>,
+    pub save_lock: Arc<tokio::sync::Mutex<()>>,
+    pub save_pending: Arc<AtomicBool>,
+    pub http_client: reqwest::Client,
 }
 
 async fn security_headers_middleware(
@@ -102,6 +106,7 @@ pub fn create_router(state: AppState) -> Router {
         .allow_methods([
             Method::GET,
             Method::POST,
+            Method::PATCH,
             Method::PUT,
             Method::DELETE,
             Method::OPTIONS,
@@ -115,7 +120,14 @@ pub fn create_router(state: AppState) -> Router {
 
     let mut router = Router::new()
         .route("/api/version", get(handle_get_version))
-        .route("/api/project", get(get_project).post(update_project))
+        .route(
+            "/api/project",
+            get(get_project)
+                .post(update_project)
+                .layer(axum::extract::DefaultBodyLimit::max(128 * 1024 * 1024)),
+        )
+        .route("/api/project/positions", patch(handle_patch_positions))
+        .route("/api/project/blocks", post(handle_add_block))
         .route("/api/project/summary", get(handle_project_summary))
         .route("/api/project/auto-route", post(trigger_auto_route))
         .route("/api/project/export/ets-csv", get(export_ets_csv))
@@ -125,7 +137,11 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/knx/read", post(handle_knx_read_group_address))
         .route("/api/storage/settings", get(handle_storage_get_settings).post(handle_storage_update_settings))
         .route("/api/storage/projects", get(handle_storage_list_projects))
-        .route("/api/storage/projects/save", post(handle_storage_save_project))
+        .route(
+            "/api/storage/projects/save",
+            post(handle_storage_save_project)
+                .layer(axum::extract::DefaultBodyLimit::max(128 * 1024 * 1024)),
+        )
         .route("/api/storage/projects/load", post(handle_storage_load_project))
         .route("/api/storage/projects/new", post(handle_storage_new_project))
         .route("/api/storage/view", get(handle_storage_get_view).post(handle_storage_save_view))
@@ -169,9 +185,11 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/catalog/sync-project", post(handle_catalog_sync_project))
         .route("/api/devices/:device_id/kos/:ko_number/link-ga", post(handle_device_ko_link_ga))
         .route("/api/devices/:device_id/parameters", axum::routing::put(handle_device_update_parameters))
+        .route("/api/devices/:device_id/channels/:channel_id", axum::routing::put(handle_device_update_channel))
         .route("/api/devices/:device_id/position", post(handle_device_position))
         .route("/api/wiring/connect", post(handle_wiring_connect))
         .route("/api/wiring/disconnect", post(handle_wiring_disconnect))
+        .route("/api/wiring/disconnect-batch", post(handle_wiring_disconnect_batch))
         .route("/api/topology", get(handle_get_topology))
         .route("/api/topology/areas", post(handle_add_area))
         .route("/api/topology/lines", post(handle_add_line))
@@ -203,23 +221,19 @@ pub fn create_router(state: AppState) -> Router {
         .route("/api/diagnostics/locate", post(handle_diag_locate))
         .route("/api/diagnostics/program-serial", post(handle_diag_program_serial))
         // Project Compare & Merge
-        .route("/api/project/compare", post(handle_project_compare))
-        .route("/api/project/merge", post(handle_project_merge))
+        .route(
+            "/api/project/compare",
+            post(handle_project_compare)
+                .layer(axum::extract::DefaultBodyLimit::max(128 * 1024 * 1024)),
+        )
+        .route(
+            "/api/project/merge",
+            post(handle_project_merge)
+                .layer(axum::extract::DefaultBodyLimit::max(128 * 1024 * 1024)),
+        )
         // Topology Diagnostics
         .route("/api/topology/diagnostics", get(handle_topology_diagnostics))
         .route("/ws/bus", get(ws_bus_handler));
-
-    // Background task: stream all simulated & gateway telegrams into the TelegramRecorder
-    {
-        let recorder = state.recorder.clone();
-        let mut rx = state.simulator.tx_telegram.subscribe();
-        tokio::spawn(async move {
-            while let Ok(tlg) = rx.recv().await {
-                let mut rec = recorder.write().await;
-                rec.record(tlg);
-            }
-        });
-    }
 
     let dist_candidates = ["apps/web/dist", "../apps/web/dist", "../../apps/web/dist", "dist"];
     for dist_dir in dist_candidates {
@@ -236,10 +250,54 @@ pub fn create_router(state: AppState) -> Router {
         .with_state(state)
 }
 
-async fn auto_save_if_enabled(state: &AppState, proj: &Project) {
-    if state.storage.get_settings().await.auto_save {
-        let _ = state.storage.save_project(proj, None).await;
-    }
+fn schedule_auto_save(state: &AppState) {
+    state.save_pending.store(true, Ordering::SeqCst);
+    let Ok(initial_guard) = state.save_lock.clone().try_lock_owned() else {
+        return; // Running background save task will flush the pending update
+    };
+    let storage = state.storage.clone();
+    let project_lock = state.project.clone();
+    let save_pending = state.save_pending.clone();
+    let save_lock = state.save_lock.clone();
+    tokio::spawn(async move {
+        let mut guard_opt = Some(initial_guard);
+        while let Some(guard) = guard_opt.take() {
+            while save_pending.swap(false, Ordering::SeqCst) {
+                if !storage.get_settings().await.auto_save {
+                    save_pending.store(false, Ordering::SeqCst);
+                    return;
+                }
+                let snapshot = project_lock.read().await.clone();
+                if let Err(e) = storage.save_project(&snapshot, None).await {
+                    tracing::warn!("Auto-save failed: {}", e);
+                }
+            }
+            drop(guard);
+            if save_pending.load(Ordering::SeqCst) {
+                guard_opt = save_lock.clone().try_lock_owned().ok();
+            }
+        }
+    });
+}
+
+async fn auto_save_if_enabled(state: &AppState, _proj: &Project) {
+    schedule_auto_save(state);
+}
+
+fn sanitize_ascii_filename(name: &str, ext: &str) -> String {
+    let ascii: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = ascii.trim_matches(|c| c == '_' || c == '.');
+    let base = if trimmed.is_empty() { "knx_project" } else { trimmed };
+    format!("{}.{}", base, ext)
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -338,15 +396,166 @@ async fn update_project(
     Json(updated)
 }
 
-async fn trigger_auto_route(State(state): State<AppState>) -> Json<Project> {
+#[derive(Debug, serde::Deserialize, Default)]
+struct SlimQuery {
+    #[serde(default)]
+    slim: Option<u8>,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct DeviceKoLinksDelta {
+    pub device_id: Uuid,
+    pub ko_number: u32,
+    pub group_addresses: Vec<String>,
+    pub group_address_ids: Vec<Uuid>,
+}
+
+fn collect_device_ko_links(proj: &Project) -> Vec<DeviceKoLinksDelta> {
+    let mut links = Vec::new();
+    for dev in &proj.devices {
+        for ko in &dev.communication_objects {
+            if !ko.group_addresses.is_empty() || !ko.group_address_ids.is_empty() {
+                links.push(DeviceKoLinksDelta {
+                    device_id: dev.id,
+                    ko_number: ko.number,
+                    group_addresses: ko.group_addresses.clone(),
+                    group_address_ids: ko.group_address_ids.clone(),
+                });
+            }
+        }
+    }
+    links
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct NodePositionPatch {
+    id: Uuid,
+    x: f64,
+    y: f64,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct PatchPositionsRequest {
+    positions: Vec<NodePositionPatch>,
+}
+
+#[derive(Debug, serde::Serialize)]
+struct PatchPositionsResponse {
+    ok: bool,
+    updated: usize,
+}
+
+async fn handle_patch_positions(
+    State(state): State<AppState>,
+    Json(req): Json<PatchPositionsRequest>,
+) -> Json<PatchPositionsResponse> {
+    if req.positions.is_empty() {
+        return Json(PatchPositionsResponse { ok: true, updated: 0 });
+    }
+    let pos_map: HashMap<Uuid, Position> = req
+        .positions
+        .into_iter()
+        .map(|p| (p.id, Position { x: p.x, y: p.y }))
+        .collect();
+
+    let mut updated = 0usize;
+    {
+        let mut proj = state.project.write().await;
+        for b in &mut proj.blocks {
+            if let Some(pos) = pos_map.get(&b.id) {
+                b.position = pos.clone();
+                updated += 1;
+            }
+        }
+        for d in &mut proj.devices {
+            if let Some(pos) = pos_map.get(&d.id) {
+                d.position = Some(pos.clone());
+                updated += 1;
+            }
+            for ch in &mut d.channels {
+                if let Some(pos) = pos_map.get(&ch.id) {
+                    ch.position = Some(pos.clone());
+                    updated += 1;
+                }
+            }
+        }
+    }
+
+    if updated > 0 {
+        schedule_auto_save(&state);
+    }
+
+    Json(PatchPositionsResponse { ok: true, updated })
+}
+
+#[derive(Debug, serde::Serialize)]
+struct AddBlockResponse {
+    block: FunctionBlock,
+    group_addresses: Vec<GroupAddress>,
+}
+
+async fn handle_add_block(
+    State(state): State<AppState>,
+    Json(block): Json<FunctionBlock>,
+) -> Json<AddBlockResponse> {
+    let block_id = block.id;
+    let (saved_block, group_addresses) = {
+        let mut proj = state.project.write().await;
+        proj.blocks.push(block);
+        AutoGaRouter::route_project(&mut proj);
+        let saved_block = proj
+            .blocks
+            .iter()
+            .find(|b| b.id == block_id)
+            .cloned()
+            .expect("newly inserted block must exist");
+        let gas = proj.group_addresses.clone();
+        (saved_block, gas)
+    };
+
+    schedule_auto_save(&state);
+
+    Json(AddBlockResponse {
+        block: saved_block,
+        group_addresses,
+    })
+}
+
+#[derive(Debug, serde::Serialize)]
+struct AutoRouteSlimResponse {
+    blocks: Vec<FunctionBlock>,
+    connections: Vec<WireConnection>,
+    group_addresses: Vec<GroupAddress>,
+    device_ko_links: Vec<DeviceKoLinksDelta>,
+}
+
+async fn trigger_auto_route(
+    State(state): State<AppState>,
+    Query(q): Query<SlimQuery>,
+) -> Response {
+    if q.slim == Some(1) {
+        let slim_resp = {
+            let mut proj = state.project.write().await;
+            AutoGaRouter::route_project(&mut proj);
+            AutoRouteSlimResponse {
+                blocks: proj.blocks.clone(),
+                connections: proj.connections.clone(),
+                group_addresses: proj.group_addresses.clone(),
+                device_ko_links: collect_device_ko_links(&proj),
+            }
+        };
+        schedule_auto_save(&state);
+        return Json(slim_resp).into_response();
+    }
+
     let mut proj = state.project.write().await;
     AutoGaRouter::route_project(&mut proj);
     let cloned = proj.clone();
     drop(proj);
 
-    auto_save_if_enabled(&state, &cloned).await;
+    schedule_auto_save(&state);
 
-    Json(cloned)
+    Json(cloned).into_response()
 }
 
 async fn export_ets_csv(State(state): State<AppState>) -> impl IntoResponse {
@@ -396,21 +605,27 @@ struct ExportKnxprojParams {
 async fn export_knxproj_get(
     State(state): State<AppState>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let proj = state.project.read().await;
-    let safe_name = proj.name.replace(' ', "_").replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
-    let filename = format!("{}.knxproj", if safe_name.is_empty() { "knx_project" } else { &safe_name });
-    let bytes = EtsExporter::export_knxproj(&proj, None, None)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let proj_clone = {
+        let proj = state.project.read().await;
+        proj.clone()
+    };
+    let filename = sanitize_ascii_filename(&proj_clone.name, "knxproj");
+    let bytes = tokio::task::spawn_blocking(move || {
+        EtsExporter::export_knxproj(&proj_clone, None, None)
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
     let mut headers = HeaderMap::new();
     headers.insert(
         header::CONTENT_TYPE,
         "application/octet-stream".parse().unwrap(),
     );
-    headers.insert(
-        header::CONTENT_DISPOSITION,
-        format!("attachment; filename=\"{}\"", filename).parse().unwrap(),
-    );
+    let disp = format!("attachment; filename=\"{}\"", filename)
+        .parse()
+        .unwrap_or_else(|_| axum::http::HeaderValue::from_static("attachment; filename=\"knx_project.knxproj\""));
+    headers.insert(header::CONTENT_DISPOSITION, disp);
 
     Ok((headers, bytes))
 }
@@ -419,21 +634,29 @@ async fn export_knxproj_post(
     State(state): State<AppState>,
     Json(params): Json<ExportKnxprojParams>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let proj = state.project.read().await;
-    let safe_name = proj.name.replace(' ', "_").replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
-    let filename = format!("{}.knxproj", if safe_name.is_empty() { "knx_project" } else { &safe_name });
-    let bytes = EtsExporter::export_knxproj(&proj, params.password.as_deref(), params.signing_key.as_deref())
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let proj_clone = {
+        let proj = state.project.read().await;
+        proj.clone()
+    };
+    let filename = sanitize_ascii_filename(&proj_clone.name, "knxproj");
+    let password = params.password;
+    let signing_key = params.signing_key;
+    let bytes = tokio::task::spawn_blocking(move || {
+        EtsExporter::export_knxproj(&proj_clone, password.as_deref(), signing_key.as_deref())
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
     let mut headers = HeaderMap::new();
     headers.insert(
         header::CONTENT_TYPE,
         "application/octet-stream".parse().unwrap(),
     );
-    headers.insert(
-        header::CONTENT_DISPOSITION,
-        format!("attachment; filename=\"{}\"", filename).parse().unwrap(),
-    );
+    let disp = format!("attachment; filename=\"{}\"", filename)
+        .parse()
+        .unwrap_or_else(|_| axum::http::HeaderValue::from_static("attachment; filename=\"knx_project.knxproj\""));
+    headers.insert(header::CONTENT_DISPOSITION, disp);
 
     Ok((headers, bytes))
 }
@@ -497,10 +720,11 @@ async fn handle_storage_update_settings(
 async fn handle_storage_list_projects(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<ProjectMetadata>>, (StatusCode, String)> {
-    state
-        .storage
-        .list_projects()
+    let storage = state.storage.clone();
+    let rt_handle = tokio::runtime::Handle::current();
+    tokio::task::spawn_blocking(move || rt_handle.block_on(storage.list_projects()))
         .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map(Json)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
 }
@@ -543,17 +767,18 @@ async fn handle_storage_new_project(
     State(state): State<AppState>,
     Json(req): Json<NewProjectReq>,
 ) -> Result<Json<Project>, (StatusCode, String)> {
+    let building_id = Uuid::new_v4();
     let new_proj = Project {
         id: Uuid::new_v4(),
         name: req.name.clone(),
         ga_scheme: GaScheme::TradeRoomFunction,
         buildings: vec![Building {
-            id: Uuid::new_v4(),
+            id: building_id,
             name: "Hauptgebäude".to_string(),
         }],
         floors: vec![Floor {
             id: Uuid::new_v4(),
-            building_id: Uuid::new_v4(),
+            building_id,
             name: "Erdgeschoss".to_string(),
             level: 0,
         }],
@@ -813,14 +1038,15 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
     let mut rx = state.simulator.tx_telegram.subscribe();
     let mut diag_rx = state.diagnostics.tx_events.subscribe();
 
-    // Send recent history to newly connected client
-    {
+    // Send recent history to newly connected client (snapshot under short read lock)
+    let history_snapshot: Vec<KnxTelegram> = {
         let history = state.simulator.telegram_history.read().await;
-        for telegram in history.iter() {
-            if let Ok(msg) = serde_json::to_string(&telegram) {
-                if socket.send(Message::Text(msg)).await.is_err() {
-                    return;
-                }
+        history.iter().cloned().collect()
+    };
+    for telegram in history_snapshot {
+        if let Ok(msg) = serde_json::to_string(&telegram) {
+            if socket.send(Message::Text(msg)).await.is_err() {
+                return;
             }
         }
     }
@@ -864,9 +1090,15 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
     // Task to receive incoming client actions
     let sim = state.simulator.clone();
     let mut recv_task = tokio::spawn(async move {
-        while let Some(Ok(Message::Text(text))) = receiver.next().await {
-            if let Ok(action) = serde_json::from_str::<SimulateAction>(&text) {
-                sim.handle_action(action).await;
+        while let Some(Ok(msg)) = receiver.next().await {
+            match msg {
+                Message::Text(text) => {
+                    if let Ok(action) = serde_json::from_str::<SimulateAction>(&text) {
+                        sim.handle_action(action).await;
+                    }
+                }
+                Message::Close(_) => break,
+                _ => {}
             }
         }
     });
@@ -966,33 +1198,28 @@ async fn handle_import_knxproj(
     State(state): State<AppState>,
     Json(req): Json<ImportKnxprojRequest>,
 ) -> Result<Json<ImportSummary>, (StatusCode, Json<serde_json::Value>)> {
-    let bytes = if let Some(path_str) = req.file_path.as_deref() {
-        fs::read(path_str).map_err(|e| {
-            (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({"error": format!("Konnte Datei nicht lesen: {}", e)})),
-            )
-        })?
-    } else if let Some(b64) = req.content_base64.as_deref() {
-        BASE64_STANDARD.decode(b64.trim()).map_err(|e| {
-            (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({"error": format!("Ungültiges Base64: {}", e)})),
-            )
-        })?
-    } else {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"error": "Weder file_path noch content_base64 angegeben."})),
-        ));
-    };
-
+    let file_path_owned = req.file_path.clone();
+    let content_b64 = req.content_base64;
+    let password = req.password;
     let p_name = req
         .project_name
-        .as_deref()
-        .unwrap_or("ETS KNX-Projekt");
-    let mut imported_project = parse_knxproj(&bytes, req.password.as_deref(), p_name)
-        .map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error": e}))))?;
+        .unwrap_or_else(|| "ETS KNX-Projekt".to_string());
+
+    let mut imported_project = tokio::task::spawn_blocking(move || -> Result<Project, String> {
+        let bytes = if let Some(path_str) = file_path_owned.as_deref() {
+            fs::read(path_str).map_err(|e| format!("Konnte Datei nicht lesen: {}", e))?
+        } else if let Some(b64) = content_b64.as_deref() {
+            BASE64_STANDARD
+                .decode(b64.trim())
+                .map_err(|e| format!("Ungültiges Base64: {}", e))?
+        } else {
+            return Err("Weder file_path noch content_base64 angegeben.".to_string());
+        };
+        parse_knxproj(&bytes, password.as_deref(), &p_name)
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error": e.to_string()}))))?
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error": e}))))?;
 
     // Auto-enrich imported devices from catalog if matching products exist
     let enriched_count = state.catalog.enrich_all_devices(&mut imported_project).await;
@@ -1001,6 +1228,7 @@ async fn handle_import_knxproj(
     let room_count = imported_project.rooms.len();
     let floor_count = imported_project.floors.len();
     let block_count = imported_project.blocks.len();
+    let p_name_resp = imported_project.name.clone();
     let file_name = req
         .file_path
         .unwrap_or_else(|| "ETS .knxproj Upload".to_string());
@@ -1025,7 +1253,7 @@ async fn handle_import_knxproj(
     Ok(Json(ImportSummary {
         success: true,
         file_name,
-        project_name: p_name.to_string(),
+        project_name: p_name_resp,
         group_address_count: ga_count,
         room_count,
         floor_count,
@@ -1360,18 +1588,9 @@ async fn handle_catalog_online_search(
     let page = query.page.unwrap_or(1);
     let page_size = query.page_size.unwrap_or(30);
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": format!("HTTP Client Fehler: {}", e) })),
-            )
-        })?;
-
-    let mut req_builder = client
-        .get(&format!("{}/api/v1/devices", base_url))
+    let mut req_builder = state
+        .http_client
+        .get(format!("{}/api/v1/devices", base_url))
         .query(&[("page", page.to_string()), ("page_size", page_size.to_string())]);
 
     if let Some(ref q) = query.q {
@@ -1427,17 +1646,7 @@ async fn handle_catalog_online_import(
     let base_url = settings.online_catalog_url.trim_end_matches('/');
     let url = format!("{}/api/v1/devices/{}/yaml", base_url, order_number);
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({ "error": format!("HTTP Client Fehler: {}", e) })),
-            )
-        })?;
-
-    let resp = client.get(&url).send().await.map_err(|e| {
+    let resp = state.http_client.get(&url).send().await.map_err(|e| {
         (
             StatusCode::BAD_GATEWAY,
             Json(serde_json::json!({
@@ -1599,6 +1808,43 @@ async fn handle_device_ko_link_ga(
     }
 
     let res_dev = device.clone();
+
+    if unlink {
+        let pin_str = format!("ko-{}", ko_number);
+        let remaining_addrs: std::collections::HashSet<String> = res_dev
+            .communication_objects
+            .iter()
+            .find(|k| k.number == ko_number)
+            .map(|k| k.group_addresses.iter().cloned().collect())
+            .unwrap_or_default();
+
+        let dev_ko_gas: std::collections::HashMap<(Uuid, String), std::collections::HashSet<String>> = proj
+            .devices
+            .iter()
+            .flat_map(|d| {
+                d.communication_objects.iter().map(move |k| {
+                    (
+                        (d.id, format!("ko-{}", k.number)),
+                        k.group_addresses.iter().cloned().collect::<std::collections::HashSet<String>>(),
+                    )
+                })
+            })
+            .collect();
+
+        proj.connections.retain(|c| {
+            if c.from_node_id == device_id && c.from_pin == pin_str {
+                if let Some(other_gas) = dev_ko_gas.get(&(c.to_node_id, c.to_pin.clone())) {
+                    return remaining_addrs.intersection(other_gas).next().is_some();
+                }
+            } else if c.to_node_id == device_id && c.to_pin == pin_str {
+                if let Some(other_gas) = dev_ko_gas.get(&(c.from_node_id, c.from_pin.clone())) {
+                    return remaining_addrs.intersection(other_gas).next().is_some();
+                }
+            }
+            true
+        });
+    }
+
     let cloned = proj.clone();
     drop(proj);
     auto_save_if_enabled(&state, &cloned).await;
@@ -1635,7 +1881,63 @@ async fn handle_device_update_parameters(
 
     crate::programming::evaluate_assign_rules(&mut device.parameters, &device.assign_rules);
     crate::programming::synchronize_dependent_parameters(&mut device.parameters);
+    crate::model::resolve_device_dynamic_kos(device);
     device.visible_ko_numbers = crate::model::calculate_active_ko_numbers(device);
+
+    let res_dev = device.clone();
+    let cloned = proj.clone();
+    drop(proj);
+    auto_save_if_enabled(&state, &cloned).await;
+
+    Ok(Json(res_dev))
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct UpdateDeviceChannelRequest {
+    pub name: Option<String>,
+    pub room_id: Option<Option<Uuid>>,
+    pub position: Option<Option<Position>>,
+}
+
+async fn handle_device_update_channel(
+    State(state): State<AppState>,
+    axum::extract::Path((device_id, channel_id)): axum::extract::Path<(Uuid, Uuid)>,
+    Json(req): Json<UpdateDeviceChannelRequest>,
+) -> Result<Json<KnxDevice>, (StatusCode, Json<serde_json::Value>)> {
+    let mut proj = state.project.write().await;
+    let device = proj
+        .devices
+        .iter_mut()
+        .find(|d| d.id == device_id)
+        .ok_or_else(|| {
+            (
+                StatusCode::NOT_FOUND,
+                Json(serde_json::json!({ "error": format!("Gerät '{}' nicht gefunden", device_id) })),
+            )
+        })?;
+
+    let ch = device
+        .channels
+        .iter_mut()
+        .find(|c| c.id == channel_id)
+        .ok_or_else(|| {
+            (
+                StatusCode::NOT_FOUND,
+                Json(serde_json::json!({ "error": format!("Kanal '{}' nicht gefunden", channel_id) })),
+            )
+        })?;
+
+    if let Some(name) = req.name {
+        ch.name = name;
+    }
+    if let Some(rid) = req.room_id {
+        ch.room_id = rid;
+    }
+    if let Some(pos) = req.position {
+        ch.position = pos;
+    }
+
+    crate::model::resolve_device_dynamic_kos(device);
 
     let res_dev = device.clone();
     let cloned = proj.clone();
@@ -1701,7 +2003,16 @@ pub struct ConnectPinsResponse {
     pub success: bool,
     pub connection: WireConnection,
     pub group_address: Option<GroupAddress>,
-    pub project: Project,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<Project>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocks: Option<Vec<FunctionBlock>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub connections: Option<Vec<WireConnection>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group_addresses: Option<Vec<GroupAddress>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device_ko_links: Option<Vec<DeviceKoLinksDelta>>,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -1711,8 +2022,35 @@ pub struct DisconnectPinsRequest {
 
 async fn handle_wiring_connect(
     State(state): State<AppState>,
+    Query(q): Query<SlimQuery>,
     Json(req): Json<ConnectPinsRequest>,
 ) -> Json<ConnectPinsResponse> {
+    if q.slim == Some(1) {
+        let resp = {
+            let mut proj = state.project.write().await;
+            let (conn, ga) = AutoGaRouter::connect_endpoints(
+                &mut proj,
+                req.from_node_id,
+                &req.from_pin,
+                req.to_node_id,
+                &req.to_pin,
+                req.connection_id,
+            );
+            ConnectPinsResponse {
+                success: true,
+                connection: conn,
+                group_address: ga,
+                project: None,
+                blocks: Some(proj.blocks.clone()),
+                connections: Some(proj.connections.clone()),
+                group_addresses: Some(proj.group_addresses.clone()),
+                device_ko_links: Some(collect_device_ko_links(&proj)),
+            }
+        };
+        schedule_auto_save(&state);
+        return Json(resp);
+    }
+
     let mut proj = state.project.write().await;
     let (conn, ga) = AutoGaRouter::connect_endpoints(
         &mut proj,
@@ -1724,14 +2062,135 @@ async fn handle_wiring_connect(
     );
     let cloned = proj.clone();
     drop(proj);
-    auto_save_if_enabled(&state, &cloned).await;
+    schedule_auto_save(&state);
 
     Json(ConnectPinsResponse {
         success: true,
         connection: conn,
         group_address: ga,
-        project: cloned,
+        project: Some(cloned),
+        blocks: None,
+        connections: None,
+        group_addresses: None,
+        device_ko_links: None,
     })
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct DisconnectBatchRequest {
+    pub connection_ids: Vec<Uuid>,
+}
+
+fn unlink_shared_gas_for_removed_connections(proj: &mut Project, removed: &[WireConnection]) {
+    if removed.is_empty() {
+        return;
+    }
+
+    for conn in removed {
+        let from_ko_num = conn.from_pin.strip_prefix("ko-").and_then(|s| s.parse::<u32>().ok());
+        let to_ko_num = conn.to_pin.strip_prefix("ko-").and_then(|s| s.parse::<u32>().ok());
+
+        let (Some(fk_num), Some(tk_num)) = (from_ko_num, to_ko_num) else {
+            continue;
+        };
+
+        let from_gas: Vec<String> = proj
+            .devices
+            .iter()
+            .find(|d| d.id == conn.from_node_id)
+            .and_then(|d| d.communication_objects.iter().find(|k| k.number == fk_num))
+            .map(|k| k.group_addresses.clone())
+            .unwrap_or_default();
+
+        let to_gas: Vec<String> = proj
+            .devices
+            .iter()
+            .find(|d| d.id == conn.to_node_id)
+            .and_then(|d| d.communication_objects.iter().find(|k| k.number == tk_num))
+            .map(|k| k.group_addresses.clone())
+            .unwrap_or_default();
+
+        let shared_gas: Vec<String> = from_gas
+            .into_iter()
+            .filter(|ga| to_gas.contains(ga))
+            .collect();
+
+        if shared_gas.is_empty() {
+            continue;
+        }
+
+        for ga in shared_gas {
+            let ga_id_opt = proj.group_addresses.iter().find(|g| g.address == ga).map(|g| g.id);
+
+            // Check if from_node_id:from_pin still has any remaining connection whose other endpoint has `ga`
+            let from_still_uses_ga = proj.connections.iter().any(|c| {
+                let other = if c.from_node_id == conn.from_node_id && c.from_pin == conn.from_pin {
+                    Some((c.to_node_id, &c.to_pin))
+                } else if c.to_node_id == conn.from_node_id && c.to_pin == conn.from_pin {
+                    Some((c.from_node_id, &c.from_pin))
+                } else {
+                    None
+                };
+                if let Some((other_dev_id, other_pin)) = other {
+                    if let Some(ok_num) = other_pin.strip_prefix("ko-").and_then(|s| s.parse::<u32>().ok()) {
+                        return proj
+                            .devices
+                            .iter()
+                            .find(|d| d.id == other_dev_id)
+                            .and_then(|d| d.communication_objects.iter().find(|k| k.number == ok_num))
+                            .map(|k| k.group_addresses.contains(&ga))
+                            .unwrap_or(false);
+                    }
+                }
+                false
+            });
+
+            if !from_still_uses_ga {
+                if let Some(dev) = proj.devices.iter_mut().find(|d| d.id == conn.from_node_id) {
+                    if let Some(ko) = dev.communication_objects.iter_mut().find(|k| k.number == fk_num) {
+                        ko.group_addresses.retain(|a| a != &ga);
+                        if let Some(gid) = ga_id_opt {
+                            ko.group_address_ids.retain(|id| *id != gid);
+                        }
+                    }
+                }
+            }
+
+            // Check if to_node_id:to_pin still has any remaining connection whose other endpoint has `ga`
+            let to_still_uses_ga = proj.connections.iter().any(|c| {
+                let other = if c.from_node_id == conn.to_node_id && c.from_pin == conn.to_pin {
+                    Some((c.to_node_id, &c.to_pin))
+                } else if c.to_node_id == conn.to_node_id && c.to_pin == conn.to_pin {
+                    Some((c.from_node_id, &c.from_pin))
+                } else {
+                    None
+                };
+                if let Some((other_dev_id, other_pin)) = other {
+                    if let Some(ok_num) = other_pin.strip_prefix("ko-").and_then(|s| s.parse::<u32>().ok()) {
+                        return proj
+                            .devices
+                            .iter()
+                            .find(|d| d.id == other_dev_id)
+                            .and_then(|d| d.communication_objects.iter().find(|k| k.number == ok_num))
+                            .map(|k| k.group_addresses.contains(&ga))
+                            .unwrap_or(false);
+                    }
+                }
+                false
+            });
+
+            if !to_still_uses_ga {
+                if let Some(dev) = proj.devices.iter_mut().find(|d| d.id == conn.to_node_id) {
+                    if let Some(ko) = dev.communication_objects.iter_mut().find(|k| k.number == tk_num) {
+                        ko.group_addresses.retain(|a| a != &ga);
+                        if let Some(gid) = ga_id_opt {
+                            ko.group_address_ids.retain(|id| *id != gid);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 async fn handle_wiring_disconnect(
@@ -1739,14 +2198,47 @@ async fn handle_wiring_disconnect(
     Json(req): Json<DisconnectPinsRequest>,
 ) -> Json<serde_json::Value> {
     let mut proj = state.project.write().await;
+    let removed: Vec<WireConnection> = proj
+        .connections
+        .iter()
+        .filter(|c| c.id == req.connection_id)
+        .cloned()
+        .collect();
     proj.connections.retain(|c| c.id != req.connection_id);
+    unlink_shared_gas_for_removed_connections(&mut proj, &removed);
     let cloned = proj.clone();
     drop(proj);
     auto_save_if_enabled(&state, &cloned).await;
 
     Json(serde_json::json!({
         "success": true,
-        "project": cloned
+        "connection_id": req.connection_id
+    }))
+}
+
+async fn handle_wiring_disconnect_batch(
+    State(state): State<AppState>,
+    Json(req): Json<DisconnectBatchRequest>,
+) -> Json<serde_json::Value> {
+    let mut proj = state.project.write().await;
+    let initial_count = proj.connections.len();
+    let to_remove: std::collections::HashSet<Uuid> = req.connection_ids.into_iter().collect();
+    let removed: Vec<WireConnection> = proj
+        .connections
+        .iter()
+        .filter(|c| to_remove.contains(&c.id))
+        .cloned()
+        .collect();
+    proj.connections.retain(|c| !to_remove.contains(&c.id));
+    unlink_shared_gas_for_removed_connections(&mut proj, &removed);
+    let removed_count = initial_count - proj.connections.len();
+    let cloned = proj.clone();
+    drop(proj);
+    auto_save_if_enabled(&state, &cloned).await;
+
+    Json(serde_json::json!({
+        "success": true,
+        "removed_count": removed_count
     }))
 }
 
@@ -1975,20 +2467,20 @@ async fn handle_audit_line_coupler(
     AxPath(line_id): AxPath<Uuid>,
     State(state): State<AppState>,
 ) -> (StatusCode, Json<serde_json::Value>) {
-    let mut proj = state.project.write().await;
-    TopologyManager::ensure_topology(&mut proj);
+    let (summary, expected_bitmap, line_opt, coupler_addr) = {
+        let mut proj = state.project.write().await;
+        TopologyManager::ensure_topology(&mut proj);
 
-    let summary = match TopologyManager::calculate_filter_table(&proj, line_id) {
-        Ok(s) => s,
-        Err(err) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": err }))),
-    };
+        let summary = match TopologyManager::calculate_filter_table(&proj, line_id) {
+            Ok(s) => s,
+            Err(err) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": err }))),
+        };
 
-    let expected_bitmap = match hex::decode(&summary.raw_bitmap_hex) {
-        Ok(b) => b,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": e.to_string() }))),
-    };
+        let expected_bitmap = match hex::decode(&summary.raw_bitmap_hex) {
+            Ok(b) => b,
+            Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": e.to_string() }))),
+        };
 
-    let (line_opt, coupler_addr) = {
         let topo = proj.topology.as_ref().unwrap();
         let mut l_found = None;
         for area in &topo.areas {
@@ -2005,12 +2497,13 @@ async fn handle_audit_line_coupler(
             None => return (StatusCode::NOT_FOUND, Json(serde_json::json!({ "error": "Linie nicht gefunden" }))),
         };
         let c_addr = format!("{}.0", line.address);
-        (line, c_addr)
+        (summary, expected_bitmap, line, c_addr)
     };
+    let _ = summary;
 
     let is_real_bus = state.knx_manager.get_status().await.connected;
     if is_real_bus {
-        // Read 8192-byte bitmap from coupler on bus
+        // Read 8192-byte bitmap from coupler on bus in 32-byte chunks (<= 63 byte KNX APDU limit)
         let mut client = match crate::programming::DeviceBusClient::new(state.knx_manager.clone(), &coupler_addr) {
             Ok(c) => c,
             Err(e) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": e }))),
@@ -2024,12 +2517,12 @@ async fn handle_audit_line_coupler(
         let mut read_failed = false;
         let mut err_msg = String::new();
 
-        for chunk_idx in 0..128 {
-            let addr = 0x0100u16.saturating_add((chunk_idx * 64) as u16);
-            match client.read_memory(addr, 64).await {
+        for chunk_idx in 0..256 {
+            let addr = 0x0100u16.saturating_add((chunk_idx * 32) as u16);
+            match client.read_memory(addr, 32).await {
                 Ok(data) => {
-                    let d_len = data.len().min(64);
-                    let start = chunk_idx * 64;
+                    let d_len = data.len().min(32);
+                    let start = chunk_idx * 32;
                     actual_bitmap[start..start + d_len].copy_from_slice(&data[..d_len]);
                 }
                 Err(e) => {
@@ -2046,10 +2539,12 @@ async fn handle_audit_line_coupler(
             return (StatusCode::BAD_GATEWAY, Json(serde_json::json!({ "error": err_msg })));
         }
 
+        let proj = state.project.read().await;
         let audit = TopologyManager::compare_filter_bitmaps(&proj, &line_opt, &actual_bitmap, &expected_bitmap);
         (StatusCode::OK, Json(serde_json::to_value(audit).unwrap()))
     } else {
         // Simulated audit: 100% synchronized with expected bitmap
+        let proj = state.project.read().await;
         let audit = TopologyManager::compare_filter_bitmaps(&proj, &line_opt, &expected_bitmap, &expected_bitmap);
         (StatusCode::OK, Json(serde_json::to_value(audit).unwrap()))
     }
@@ -2589,6 +3084,10 @@ pub async fn build_app_state() -> (AppState, Router) {
     );
 
     let recorder = Arc::new(RwLock::new(TelegramRecorder::new(10_000)));
+    let http_client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new());
 
     let app_state = AppState {
         project,
@@ -2599,7 +3098,28 @@ pub async fn build_app_state() -> (AppState, Router) {
         programming,
         storage,
         recorder,
+        save_lock: Arc::new(tokio::sync::Mutex::new(())),
+        save_pending: Arc::new(AtomicBool::new(false)),
+        http_client,
     };
+
+    // Background task: stream all simulated & gateway telegrams into the TelegramRecorder
+    {
+        let recorder = app_state.recorder.clone();
+        let mut rx = app_state.simulator.tx_telegram.subscribe();
+        tokio::spawn(async move {
+            loop {
+                match rx.recv().await {
+                    Ok(tlg) => {
+                        let mut rec = recorder.write().await;
+                        rec.record(tlg);
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        });
+    }
 
     // Auto-connect to physical KNX IP Secure gateway if gateway.knxkeys or KONFIX_KEYRING_PATH is present
     {
@@ -2700,7 +3220,7 @@ mod tests {
     #[tokio::test]
     async fn test_version_endpoint() {
         let res = handle_get_version().await;
-        assert_eq!(res.0.version, "2026.10.7");
+        assert_eq!(res.0.version, "2026.12.0");
         assert_eq!(res.0.name, "knx-core");
     }
 
@@ -2729,6 +3249,9 @@ mod tests {
             programming,
             storage,
             recorder: Arc::new(RwLock::new(TelegramRecorder::new(1000))),
+            save_lock: Arc::new(tokio::sync::Mutex::new(())),
+            save_pending: Arc::new(AtomicBool::new(false)),
+            http_client: reqwest::Client::new(),
         }
     }
 
@@ -2826,5 +3349,88 @@ communication_objects:
 
         let res = app.oneshot(req).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_delta_positions_blocks_and_slim_auto_route() {
+        use axum::body::to_bytes;
+        use tower::util::ServiceExt;
+
+        let state = create_test_app_state();
+        // Hold save_lock so background auto-save does not touch ~/.konfix during unit tests
+        let _hold_save = state.save_lock.clone().lock_owned().await;
+        let app = create_router(state.clone());
+
+        // 1. Add a block via POST /api/project/blocks
+        let block = FunctionBlock {
+            id: Uuid::new_v4(),
+            name: "Test Logik".to_string(),
+            block_type: FunctionBlockType::LogicGate,
+            room_id: None,
+            position: Position { x: 100.0, y: 200.0 },
+            inputs: vec![],
+            outputs: vec![BlockPin {
+                id: "out".to_string(),
+                name: "OUT".to_string(),
+                description: "Ausgang".to_string(),
+                dpt: DptType::Dpt1_001,
+                direction: PinDirection::Output,
+                group_address_id: None,
+            }],
+            state: serde_json::json!({}),
+            parameters: serde_json::json!({}),
+        };
+        let block_id = block.id;
+        let add_req = axum::http::Request::builder()
+            .uri("/api/project/blocks")
+            .method("POST")
+            .header("Content-Type", "application/json")
+            .body(axum::body::Body::from(serde_json::to_string(&block).unwrap()))
+            .unwrap();
+        let add_res = app.clone().oneshot(add_req).await.unwrap();
+        assert_eq!(add_res.status(), StatusCode::OK);
+        let add_bytes = to_bytes(add_res.into_body(), usize::MAX).await.unwrap();
+        let add_json: serde_json::Value = serde_json::from_slice(&add_bytes).unwrap();
+        assert_eq!(add_json["block"]["id"], block_id.to_string());
+        assert!(add_json["group_addresses"].as_array().is_some_and(|a| !a.is_empty()));
+
+        // 2. Patch positions via PATCH /api/project/positions
+        let patch_req = axum::http::Request::builder()
+            .uri("/api/project/positions")
+            .method("PATCH")
+            .header("Content-Type", "application/json")
+            .body(axum::body::Body::from(
+                serde_json::json!({
+                    "positions": [{ "id": block_id, "x": 420.0, "y": 510.0 }]
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let patch_res = app.clone().oneshot(patch_req).await.unwrap();
+        assert_eq!(patch_res.status(), StatusCode::OK);
+        let patch_bytes = to_bytes(patch_res.into_body(), usize::MAX).await.unwrap();
+        let patch_json: serde_json::Value = serde_json::from_slice(&patch_bytes).unwrap();
+        assert_eq!(patch_json["ok"], true);
+        assert_eq!(patch_json["updated"], 1);
+        {
+            let p = state.project.read().await;
+            let b = p.blocks.iter().find(|b| b.id == block_id).unwrap();
+            assert_eq!(b.position.x, 420.0);
+            assert_eq!(b.position.y, 510.0);
+        }
+
+        // 3. Slim auto-route returns delta fields without full project
+        let route_req = axum::http::Request::builder()
+            .uri("/api/project/auto-route?slim=1")
+            .method("POST")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let route_res = app.oneshot(route_req).await.unwrap();
+        assert_eq!(route_res.status(), StatusCode::OK);
+        let route_bytes = to_bytes(route_res.into_body(), usize::MAX).await.unwrap();
+        let route_json: serde_json::Value = serde_json::from_slice(&route_bytes).unwrap();
+        assert!(route_json.get("devices").is_none());
+        assert!(route_json["blocks"].is_array());
+        assert!(route_json["group_addresses"].is_array());
     }
 }

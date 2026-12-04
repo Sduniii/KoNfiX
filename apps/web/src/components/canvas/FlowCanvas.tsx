@@ -11,6 +11,7 @@ import {
   addEdge,
   useNodesState,
   useEdgesState,
+  useNodesInitialized,
   ReactFlowProvider,
   useStore,
   ConnectionLineType,
@@ -168,6 +169,7 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
   const { t } = useTranslation()
   const [reactFlowInstance, setReactFlowInstance] = React.useState<any>(null)
   const [showMiniMap, setShowMiniMap] = React.useState<boolean>(false)
+  const nodesInitialized = useNodesInitialized()
 
   // Zoom-abhängige dynamische Raster- & Fang-Stufe (re-rendert nur wenn Stufe wechselt!)
   const tierIndex = useStore((state) => getTierIndex(state.transform[2]))
@@ -214,103 +216,118 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
     [project?.name, onPortalPositionsChange]
   )
 
+  // Precomputed O(1) lookup maps for project entities
+  const projectLookups = useMemo(() => {
+    const deviceById = new Map<string, KnxDevice>()
+    const channelOwnerById = new Map<string, { device: KnxDevice; channel: KnxDevice['channels'][number] }>()
+    for (const d of project.devices) {
+      deviceById.set(d.id, d)
+      for (const ch of d.channels) {
+        channelOwnerById.set(ch.id, { device: d, channel: ch })
+      }
+    }
+
+    const blockById = new Map<string, FunctionBlock>()
+    for (const b of project.blocks) {
+      blockById.set(b.id, b)
+    }
+
+    const gaById = new Map<string, GroupAddress>()
+    const gaByAddress = new Map<string, GroupAddress>()
+    const gaByOriginKey = new Map<string, GroupAddress>()
+    for (const g of project.group_addresses) {
+      gaById.set(g.id, g)
+      gaByAddress.set(g.address, g)
+      if (g.origin_block_id && g.origin_pin_name) {
+        gaByOriginKey.set(`${g.origin_block_id}:${g.origin_pin_name}`, g)
+      }
+    }
+
+    const roomById = new Map(project.rooms.map((r) => [r.id, r]))
+
+    return { deviceById, channelOwnerById, blockById, gaById, gaByAddress, gaByOriginKey, roomById }
+  }, [project.devices, project.blocks, project.group_addresses, project.rooms])
+
   // Helper to resolve KNX Group Address for any connection or pin
   const getGaForConn = useCallback(
     (conn: { from_node_id: string; from_pin: string; to_node_id: string; to_pin: string }): GroupAddress | undefined => {
-      // 0. Check if source is a physical device KO
+      const { deviceById, blockById, gaById, gaByAddress, gaByOriginKey } = projectLookups
       const parseKo = (pin: string) => {
         if (pin.startsWith('ko-')) return parseInt(pin.replace('ko-', ''), 10)
         const n = parseInt(pin, 10)
         return isNaN(n) ? null : n
       }
 
-      const fromKoNum = parseKo(conn.from_pin)
-      if (fromKoNum !== null) {
-        const dev = project.devices.find((d) => d.id === conn.from_node_id)
-        if (dev) {
-          const ko = dev.communication_objects?.find((k) => k.number === fromKoNum)
-          if (ko && ko.group_addresses && ko.group_addresses.length > 0) {
-            const ga = project.group_addresses.find((g) => g.address === ko.group_addresses[0])
-            if (ga) return ga
-          }
-          if (ko && ko.group_address_ids && ko.group_address_ids.length > 0) {
-            const ga = project.group_addresses.find((g) => g.id === ko.group_address_ids[0])
-            if (ga) return ga
-          }
+      const resolveDeviceKoGa = (nodeId: string, koNum: number) => {
+        const dev = deviceById.get(nodeId)
+        if (!dev) return undefined
+        const ko = dev.communication_objects?.find((k) => k.number === koNum)
+        if (!ko) return undefined
+        if (ko.group_addresses && ko.group_addresses.length > 0) {
+          const ga = gaByAddress.get(ko.group_addresses[0])
+          if (ga) return ga
         }
+        if (ko.group_address_ids && ko.group_address_ids.length > 0) {
+          const ga = gaById.get(ko.group_address_ids[0])
+          if (ga) return ga
+        }
+        return undefined
       }
 
-      // 0.1 Check if target is a physical device KO
+      const fromKoNum = parseKo(conn.from_pin)
+      if (fromKoNum !== null) {
+        const ga = resolveDeviceKoGa(conn.from_node_id, fromKoNum)
+        if (ga) return ga
+      }
+
       const toKoNum = parseKo(conn.to_pin)
       if (toKoNum !== null) {
-        const dev = project.devices.find((d) => d.id === conn.to_node_id)
-        if (dev) {
-          const ko = dev.communication_objects?.find((k) => k.number === toKoNum)
-          if (ko && ko.group_addresses && ko.group_addresses.length > 0) {
-            const ga = project.group_addresses.find((g) => g.address === ko.group_addresses[0])
-            if (ga) return ga
-          }
-          if (ko && ko.group_address_ids && ko.group_address_ids.length > 0) {
-            const ga = project.group_addresses.find((g) => g.id === ko.group_address_ids[0])
-            if (ga) return ga
-          }
-        }
+        const ga = resolveDeviceKoGa(conn.to_node_id, toKoNum)
+        if (ga) return ga
       }
 
       // 1. Check if source is a block pin that originated a GA
-      let ga = project.group_addresses.find(
-        (g) => g.origin_block_id === conn.from_node_id && g.origin_pin_name === conn.from_pin
-      )
+      let ga = gaByOriginKey.get(`${conn.from_node_id}:${conn.from_pin}`)
       if (ga) return ga
 
       // 2. Check if target is a block with an associated GA
-      const targetBlock = project.blocks.find((b) => b.id === conn.to_node_id)
+      const targetBlock = blockById.get(conn.to_node_id)
       if (targetBlock) {
         if (conn.to_pin === 'up' || conn.to_pin === 'down') {
-          ga = project.group_addresses.find(
-            (g) => g.origin_block_id === targetBlock.id && g.origin_pin_name === 'move'
-          )
+          ga = gaByOriginKey.get(`${targetBlock.id}:move`)
         } else if (conn.to_pin === 't' || conn.to_pin === 'p') {
-          ga = project.group_addresses.find(
-            (g) => g.origin_block_id === targetBlock.id && g.origin_pin_name === 'sw'
-          )
+          ga = gaByOriginKey.get(`${targetBlock.id}:sw`)
         } else if (conn.to_pin === 't_act') {
-          ga = project.group_addresses.find(
-            (g) => g.origin_block_id === targetBlock.id && g.origin_pin_name === 't_act'
-          )
+          ga = gaByOriginKey.get(`${targetBlock.id}:t_act`)
         } else if (conn.to_pin === 'trig') {
-          ga = project.group_addresses.find(
-            (g) =>
-              g.origin_block_id === targetBlock.id &&
-              (g.origin_pin_name === 'sw' || g.origin_pin_name === 'scene_ctrl')
-          )
+          ga =
+            gaByOriginKey.get(`${targetBlock.id}:sw`) ||
+            gaByOriginKey.get(`${targetBlock.id}:scene_ctrl`)
         } else {
-          ga = project.group_addresses.find(
-            (g) => g.origin_block_id === targetBlock.id && g.origin_pin_name === conn.to_pin
-          )
+          ga = gaByOriginKey.get(`${targetBlock.id}:${conn.to_pin}`)
         }
         if (ga) return ga
 
         const p = targetBlock.inputs.find((pin) => pin.id === conn.to_pin)
         if (p?.group_address_id) {
-          ga = project.group_addresses.find((g) => g.id === p.group_address_id)
+          ga = gaById.get(p.group_address_id)
           if (ga) return ga
         }
       }
 
       // 3. Check if source is a block
-      const sourceBlock = project.blocks.find((b) => b.id === conn.from_node_id)
+      const sourceBlock = blockById.get(conn.from_node_id)
       if (sourceBlock) {
         const p = sourceBlock.outputs.find((pin) => pin.id === conn.from_pin)
         if (p?.group_address_id) {
-          ga = project.group_addresses.find((g) => g.id === p.group_address_id)
+          ga = gaById.get(p.group_address_id)
           if (ga) return ga
         }
       }
 
       return undefined
     },
-    [project]
+    [projectLookups]
   )
 
   // Transform project.blocks, placed channels, and devices into ReactFlow Nodes
@@ -415,16 +432,15 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
 
     // 4. Cross-Room Portals (for connections that link into or out of selectedRoomId)
     if (selectedRoomId) {
+      const { deviceById, channelOwnerById, blockById, roomById } = projectLookups
       const getEndpointRoomId = (nodeId: string, pin: string): string | null => {
-        const blk = project.blocks.find((b) => b.id === nodeId)
+        const blk = blockById.get(nodeId)
         if (blk) return blk.room_id
 
-        for (const dev of project.devices) {
-          const ch = dev.channels.find((c) => c.id === nodeId)
-          if (ch) return ch.room_id || dev.room_id || null
-        }
+        const chOwner = channelOwnerById.get(nodeId)
+        if (chOwner) return chOwner.channel.room_id || chOwner.device.room_id || null
 
-        const dev = project.devices.find((d) => d.id === nodeId)
+        const dev = deviceById.get(nodeId)
         if (dev) {
           if (pin.startsWith('out-') || pin.startsWith('in-')) {
             const chId = pin.replace(/^out-|^in-/, '')
@@ -447,14 +463,12 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
           const portalId = `portal-out-${conn.id}`
           if (!createdPortalKeys.has(portalId)) {
             createdPortalKeys.add(portalId)
-            const targetRoomObj = project.rooms.find((r) => r.id === targetRoomId)
-            const targetDev = project.devices.find(
-              (d) => d.id === conn.to_node_id || d.channels.some((c) => c.id === conn.to_node_id)
-            )
+            const targetRoomObj = roomById.get(targetRoomId)
+            const targetDev = deviceById.get(conn.to_node_id) ?? channelOwnerById.get(conn.to_node_id)?.device
             const targetChannel = targetDev?.channels.find(
               (c) => c.id === conn.to_node_id || conn.to_pin.includes(c.id) || conn.to_pin.includes(c.channel_code)
             )
-            const targetBlock = project.blocks.find((b) => b.id === conn.to_node_id)
+            const targetBlock = blockById.get(conn.to_node_id)
             const ga = getGaForConn(conn)
 
             const defaultPos = { x: 920, y: 100 + nodes.length * 45 }
@@ -490,14 +504,12 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
           const portalId = `portal-in-${conn.id}`
           if (!createdPortalKeys.has(portalId)) {
             createdPortalKeys.add(portalId)
-            const sourceRoomObj = project.rooms.find((r) => r.id === sourceRoomId)
-            const sourceDev = project.devices.find(
-              (d) => d.id === conn.from_node_id || d.channels.some((c) => c.id === conn.from_node_id)
-            )
+            const sourceRoomObj = roomById.get(sourceRoomId)
+            const sourceDev = deviceById.get(conn.from_node_id) ?? channelOwnerById.get(conn.from_node_id)?.device
             const sourceChannel = sourceDev?.channels.find(
               (c) => c.id === conn.from_node_id || conn.from_pin.includes(c.id) || conn.from_pin.includes(c.channel_code)
             )
-            const sourceBlock = project.blocks.find((b) => b.id === conn.from_node_id)
+            const sourceBlock = blockById.get(conn.from_node_id)
             const ga = getGaForConn(conn)
 
             const defaultPos = { x: 80, y: 100 + nodes.length * 45 }
@@ -550,6 +562,9 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
 
   // Build edges from project.connections with Custom KnxWireEdge
   const initialEdges: Edge[] = useMemo(() => {
+    const { deviceById } = projectLookups
+    const nodeIds = new Set(initialNodes.map((n) => n.id))
+
     return project.connections.flatMap((conn) => {
       let sourceId = conn.from_node_id
       let sourceHandle = conn.from_pin
@@ -557,17 +572,17 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
       let targetHandle = conn.to_pin
 
       // 1. Resolve source channel if needed
-      if (!initialNodes.some((n) => n.id === sourceId)) {
-        const dev = project.devices.find((d) => d.id === conn.from_node_id)
+      if (!nodeIds.has(sourceId)) {
+        const dev = deviceById.get(conn.from_node_id)
         if (dev) {
           if (conn.from_pin.startsWith('out-')) {
             const chId = conn.from_pin.replace('out-', '')
-            if (initialNodes.some((n) => n.id === chId)) {
+            if (nodeIds.has(chId)) {
               sourceId = chId
               sourceHandle = 'out'
             }
           } else {
-            const placed = dev.channels.find((ch) => initialNodes.some((n) => n.id === ch.id))
+            const placed = dev.channels.find((ch) => nodeIds.has(ch.id))
             if (placed) {
               sourceId = placed.id
               sourceHandle = 'out'
@@ -577,17 +592,17 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
       }
 
       // 2. Resolve target channel if needed
-      if (!initialNodes.some((n) => n.id === targetId)) {
-        const dev = project.devices.find((d) => d.id === conn.to_node_id)
+      if (!nodeIds.has(targetId)) {
+        const dev = deviceById.get(conn.to_node_id)
         if (dev) {
           if (conn.to_pin.startsWith('in-')) {
             const chId = conn.to_pin.replace('in-', '')
-            if (initialNodes.some((n) => n.id === chId)) {
+            if (nodeIds.has(chId)) {
               targetId = chId
               targetHandle = 'in'
             }
           } else {
-            const placed = dev.channels.find((ch) => initialNodes.some((n) => n.id === ch.id))
+            const placed = dev.channels.find((ch) => nodeIds.has(ch.id))
             if (placed) {
               targetId = placed.id
               targetHandle = 'in'
@@ -597,21 +612,19 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
       }
 
       // 3. Resolve Cross-Room Portal redirection
-      const outPortal = initialNodes.find((n) => n.id === `portal-out-${conn.id}`)
-      if (outPortal) {
-        targetId = outPortal.id
+      const outPortalId = `portal-out-${conn.id}`
+      if (nodeIds.has(outPortalId)) {
+        targetId = outPortalId
         targetHandle = 'in'
       }
-      const inPortal = initialNodes.find((n) => n.id === `portal-in-${conn.id}`)
-      if (inPortal) {
-        sourceId = inPortal.id
+      const inPortalId = `portal-in-${conn.id}`
+      if (nodeIds.has(inPortalId)) {
+        sourceId = inPortalId
         sourceHandle = 'out'
       }
 
       // Only render edge if both source and target nodes are present in the current canvas!
-      const hasSource = initialNodes.some((n) => n.id === sourceId)
-      const hasTarget = initialNodes.some((n) => n.id === targetId)
-      if (!hasSource || !hasTarget) return []
+      if (!nodeIds.has(sourceId) || !nodeIds.has(targetId)) return []
 
       const ga = getGaForConn(conn)
       const suffixName = ga?.name ? ga.name.split(' - ').pop() : undefined
@@ -637,8 +650,8 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
       ]
     })
   }, [
+    projectLookups,
     project.connections,
-    project.devices,
     initialNodes,
     isSimulating,
     getGaForConn,
@@ -648,10 +661,19 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes)
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges)
 
+  // Track room and project switches to only hard-reset positions when context changes
+  const lastProjectNameRef = React.useRef(project?.name)
+  const lastRoomIdRef = React.useRef(selectedRoomId)
+
   // Sync nodes and edges with selective memoized updates to avoid full canvas re-renders
   React.useEffect(() => {
+    const isNewProject = lastProjectNameRef.current !== project?.name
+    const isNewRoom = lastRoomIdRef.current !== selectedRoomId
+    lastProjectNameRef.current = project?.name
+    lastRoomIdRef.current = selectedRoomId
+
     setNodes((currentNodes) => {
-      if (currentNodes.length === 0) return initialNodes
+      if (currentNodes.length === 0 || isNewProject || isNewRoom) return initialNodes
 
       const currMap = new Map<string, Node>(currentNodes.map((n) => [n.id, n]))
       let hasStructuralChanges = false
@@ -663,11 +685,17 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
           return initNode
         }
 
-        // If currently dragging, keep curr.position so dragging isn't interrupted.
-        // Otherwise, sync with the authoritative initNode.position (or portal position).
-        let nextPos = (curr as any).dragging ? curr.position : initNode.position
-        if (initNode.id.startsWith('portal-') && portalPositions[initNode.id]) {
-          nextPos = portalPositions[initNode.id]
+        // Preserve current on-canvas position for existing nodes (from user drag or Auto-Layout).
+        // For portal nodes, sync with persistent portalPositions.
+        let nextPos = curr.position
+        if (initNode.id.startsWith('portal-')) {
+          if (portalPositions[initNode.id]) {
+            nextPos = portalPositions[initNode.id]
+          } else {
+            nextPos = initNode.position
+          }
+        } else if (!curr.position || (curr.position.x === 0 && curr.position.y === 0)) {
+          nextPos = initNode.position
         }
 
         const isSelected = selectedBlockId === initNode.id
@@ -703,7 +731,7 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
       }
       return nextNodes
     })
-  }, [initialNodes, portalPositions, selectedBlockId, setNodes])
+  }, [initialNodes, portalPositions, selectedBlockId, selectedRoomId, project?.name, setNodes])
 
   React.useEffect(() => {
     setEdges((currentEdges) => {
@@ -741,28 +769,47 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
   savedViewportRef.current = savedViewport
   const currentRoomRef = React.useRef<string | null>(selectedRoomId)
   const initialViewportRestored = React.useRef(false)
+  const needsFitRef = React.useRef(true)
+  const [hasInitialFit, setHasInitialFit] = React.useState(false)
 
-  // Center & fit or restore view on room change
   React.useEffect(() => {
-    if (!reactFlowInstance) return
     currentRoomRef.current = selectedRoomId
+    needsFitRef.current = true
+    setHasInitialFit(false)
+  }, [selectedRoomId, project?.name])
 
-    const timer = setTimeout(() => {
+  // Center & fit or restore view on room/project change once nodes are measured
+  React.useEffect(() => {
+    if (!reactFlowInstance || !needsFitRef.current || nodes.length === 0 || !nodesInitialized) {
+      return
+    }
+    needsFitRef.current = false
+    let fitTimer: ReturnType<typeof setTimeout> | null = null
+
+    const rafId = requestAnimationFrame(() => {
       const vp = savedViewportRef.current
       if (vp && typeof vp.zoom === 'number') {
+        initialViewportRestored.current = true
         reactFlowInstance.setViewport(vp, { duration: 250 })
       } else {
-        reactFlowInstance.fitView({ padding: 0.25, duration: 250 })
+        reactFlowInstance.fitView({ padding: 0.2, maxZoom: 1, duration: 250 })
       }
-    }, 60)
-    return () => clearTimeout(timer)
-  }, [selectedRoomId, reactFlowInstance])
+      fitTimer = setTimeout(() => setHasInitialFit(true), 320)
+    })
+    return () => {
+      cancelAnimationFrame(rafId)
+      if (fitTimer) clearTimeout(fitTimer)
+    }
+  }, [reactFlowInstance, nodesInitialized, nodes.length, selectedRoomId, project?.name])
 
   // Restore saved viewport on initial mount as soon as savedViewport becomes available
   React.useEffect(() => {
     if (reactFlowInstance && savedViewport && !initialViewportRestored.current) {
       initialViewportRestored.current = true
+      needsFitRef.current = false
       reactFlowInstance.setViewport(savedViewport, { duration: 250 })
+      const fitTimer = setTimeout(() => setHasInitialFit(true), 320)
+      return () => clearTimeout(fitTimer)
     }
   }, [reactFlowInstance, savedViewport])
 
@@ -1381,7 +1428,7 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
     // Smooth zoom to fit
     if (reactFlowInstance) {
       setTimeout(() => {
-        reactFlowInstance.fitView({ padding: 0.15, duration: 500 })
+        reactFlowInstance.fitView({ padding: 0.15, maxZoom: 1, duration: 500 })
       }, 50)
     }
   }, [nodes, edges, setNodes, onUpdateNodePosition, onUpdateNodesPositions, reactFlowInstance, portalPositions, handleUpdatePortals])
@@ -1417,10 +1464,10 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
           onViewportChange?.(vp)
         }}
         fitView
-        fitViewOptions={{ padding: 0.25 }}
+        fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
         minZoom={0.2}
         maxZoom={2}
-        onlyRenderVisibleElements={true}
+        onlyRenderVisibleElements={hasInitialFit && nodes.length > 12}
         elevateNodesOnSelect={false}
         snapToGrid={true}
         snapGrid={snapGrid}
@@ -1474,7 +1521,7 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => reactFlowInstance?.fitView({ padding: 0.2, duration: 400 })}
+            onClick={() => reactFlowInstance?.fitView({ padding: 0.2, maxZoom: 1, duration: 400 })}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 bg-slate-900/90 border border-slate-800 shadow-lg shadow-black/60 hover:bg-slate-800 transition-all cursor-pointer"
             title={t('canvas.fitViewTooltip')}
           >

@@ -19,10 +19,11 @@ const getWireColor = (dpt?: string, isHovered?: boolean, isSelected?: boolean) =
   if (isSelected) return '#fbbf24' // Markiert / Ausgewählt: Warmgold / Bernstein
   if (isHovered) return '#ffffff'  // Hover: Reines Neon-Weiß mit maximalem Kontrast
   if (!dpt) return '#0284c7'
-  if (dpt.startsWith('1.')) return '#10b981' // Bool / Schalten: Smaragdgrün
-  if (dpt.startsWith('3.') || dpt.startsWith('5.')) return '#f59e0b' // Dimmen / Position: Bernstein
-  if (dpt.startsWith('9.')) return '#ec4899' // Float / Temperatur / Lux: Rose
-  if (dpt.startsWith('17.') || dpt.startsWith('18.')) return '#a855f7' // Szene: Violett
+  const clean = dpt.replace(/^DPT\s+/i, '').trim()
+  if (clean.startsWith('1.')) return '#10b981' // Bool / Schalten: Smaragdgrün
+  if (clean.startsWith('3.') || clean.startsWith('5.')) return '#f59e0b' // Dimmen / Position: Bernstein
+  if (clean.startsWith('9.')) return '#ec4899' // Float / Temperatur / Lux: Rose
+  if (clean.startsWith('17.') || clean.startsWith('18.')) return '#a855f7' // Szene: Violett
   return '#0284c7'
 }
 

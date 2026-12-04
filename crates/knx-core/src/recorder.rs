@@ -90,6 +90,101 @@ impl TelegramFilter {
     }
 }
 
+struct PreparedFilter<'a> {
+    source_prefix_lower: Option<String>,
+    source_exact: Option<&'a str>,
+    dest_prefix_lower: Option<String>,
+    dest_exact: Option<&'a str>,
+    telegram_type: Option<&'a str>,
+    dpt_lower: Option<String>,
+    search_lower: Option<String>,
+}
+
+impl<'a> PreparedFilter<'a> {
+    fn new(f: &'a TelegramFilter) -> Self {
+        let (source_prefix_lower, source_exact) = match f.source.as_deref() {
+            Some(s) if s.ends_with('*') => (Some(s[..s.len() - 1].to_lowercase()), None),
+            Some(s) => (None, Some(s)),
+            None => (None, None),
+        };
+        let (dest_prefix_lower, dest_exact) = match f.destination.as_deref() {
+            Some(d) if d.ends_with('*') => (Some(d[..d.len() - 1].to_lowercase()), None),
+            Some(d) => (None, Some(d)),
+            None => (None, None),
+        };
+        Self {
+            source_prefix_lower,
+            source_exact,
+            dest_prefix_lower,
+            dest_exact,
+            telegram_type: f.telegram_type.as_deref(),
+            dpt_lower: f.dpt.as_deref().map(str::to_lowercase),
+            search_lower: f.search_text.as_deref().map(str::to_lowercase),
+        }
+    }
+
+    fn matches(&self, tlg: &KnxTelegram) -> bool {
+        if let Some(ref prefix) = self.source_prefix_lower {
+            if !tlg.source.to_lowercase().starts_with(prefix) {
+                return false;
+            }
+        } else if let Some(exact) = self.source_exact {
+            if !tlg.source.eq_ignore_ascii_case(exact) {
+                return false;
+            }
+        }
+
+        if let Some(ref prefix) = self.dest_prefix_lower {
+            if !tlg.destination.to_lowercase().starts_with(prefix) {
+                return false;
+            }
+        } else if let Some(exact) = self.dest_exact {
+            if !tlg.destination.eq_ignore_ascii_case(exact) {
+                return false;
+            }
+        }
+
+        if let Some(tt) = self.telegram_type {
+            if !tlg.telegram_type.eq_ignore_ascii_case(tt) {
+                return false;
+            }
+        }
+
+        if let Some(ref dpt) = self.dpt_lower {
+            if !tlg.dpt.to_lowercase().contains(dpt) {
+                return false;
+            }
+        }
+
+        if let Some(ref st) = self.search_lower {
+            let matches_any = tlg.source.to_lowercase().contains(st)
+                || tlg.destination.to_lowercase().contains(st)
+                || tlg.value_formatted.to_lowercase().contains(st)
+                || tlg.telegram_type.to_lowercase().contains(st);
+            if !matches_any {
+                return false;
+            }
+        }
+
+        true
+    }
+}
+
+fn escape_xml(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 /// TpFrameLoadCalculator
 /// Reference: KNX System Specification Volume 3/2/1.
 /// Standard KNX TP1 frame:
@@ -99,10 +194,11 @@ impl TelegramFilter {
 /// - Address type / Routing / Length (1 octet)
 /// - TPCI / APCI / Data (N octets, min 2)
 /// - Checksum (1 octet)
-/// Minimum frame length: ~9 octets.
-/// TP transmission: 1 start bit, 8 data bits, 1 even parity, 1 stop bit = 11 bits/octet.
-/// Minimum sync pause between frames: 50 bit times.
-/// Baud rate: 9600 bps.
+///
+///   Minimum frame length: ~9 octets.
+///   TP transmission: 1 start bit, 8 data bits, 1 even parity, 1 stop bit = 11 bits/octet.
+///   Minimum sync pause between frames: 50 bit times.
+///   Baud rate: 9600 bps.
 pub struct TpFrameLoadCalculator {
     recent_frame_bits: VecDeque<(Instant, u32)>,
     window_duration_secs: f32,
@@ -125,7 +221,9 @@ impl TpFrameLoadCalculator {
     }
 
     fn prune(&mut self, now: Instant) {
-        let cutoff = now - std::time::Duration::from_secs_f32(self.window_duration_secs);
+        let Some(cutoff) = now.checked_sub(std::time::Duration::from_secs_f32(self.window_duration_secs)) else {
+            return;
+        };
         while let Some(&(time, _)) = self.recent_frame_bits.front() {
             if time < cutoff {
                 self.recent_frame_bits.pop_front();
@@ -248,19 +346,29 @@ impl TelegramRecorder {
         }
 
         if let Some(ref prio) = telegram.priority {
-            match prio.to_lowercase().as_str() {
-                "system" => self.priority_system += 1,
-                "alarm" | "urgent" => self.priority_alarm += 1,
-                "normal" => self.priority_normal += 1,
-                "low" => self.priority_low += 1,
-                _ => self.priority_normal += 1,
+            if prio.eq_ignore_ascii_case("system") {
+                self.priority_system += 1;
+            } else if prio.eq_ignore_ascii_case("alarm") || prio.eq_ignore_ascii_case("urgent") {
+                self.priority_alarm += 1;
+            } else if prio.eq_ignore_ascii_case("low") {
+                self.priority_low += 1;
+            } else {
+                self.priority_normal += 1;
             }
         } else {
             self.priority_normal += 1;
         }
 
-        *self.sender_counts.entry(telegram.source.clone()).or_insert(0) += 1;
-        *self.dest_counts.entry(telegram.destination.clone()).or_insert(0) += 1;
+        if let Some(c) = self.sender_counts.get_mut(&telegram.source) {
+            *c += 1;
+        } else {
+            self.sender_counts.insert(telegram.source.clone(), 1);
+        }
+        if let Some(c) = self.dest_counts.get_mut(&telegram.destination) {
+            *c += 1;
+        } else {
+            self.dest_counts.insert(telegram.destination.clone(), 1);
+        }
 
         if self.buffer.len() >= self.max_capacity {
             self.buffer.pop_front();
@@ -271,10 +379,11 @@ impl TelegramRecorder {
     pub fn get_telegrams(&self, filter: Option<&TelegramFilter>, limit: usize) -> Vec<KnxTelegram> {
         let max_items = if limit == 0 { 500 } else { limit.min(10_000) };
         if let Some(f) = filter {
+            let prepared = PreparedFilter::new(f);
             self.buffer
                 .iter()
                 .rev()
-                .filter(|t| f.matches(t))
+                .filter(|t| prepared.matches(t))
                 .take(max_items)
                 .cloned()
                 .collect()
@@ -292,15 +401,17 @@ impl TelegramRecorder {
         let bus_load = self.load_calculator.calculate_load_percent();
         let tlg_sec = self.load_calculator.telegrams_per_sec();
 
-        // Top 5 senders
-        let mut senders: Vec<(String, usize)> = self.sender_counts.clone().into_iter().collect();
-        senders.sort_by(|a, b| b.1.cmp(&a.1));
-        senders.truncate(5);
+        // Top 5 senders (sort references before cloning only top 5)
+        let mut sender_refs: Vec<(&String, usize)> = self.sender_counts.iter().map(|(k, &v)| (k, v)).collect();
+        sender_refs.sort_by_key(|b| std::cmp::Reverse(b.1));
+        sender_refs.truncate(5);
+        let senders: Vec<(String, usize)> = sender_refs.into_iter().map(|(k, v)| (k.clone(), v)).collect();
 
         // Top 5 destinations
-        let mut dests: Vec<(String, usize)> = self.dest_counts.clone().into_iter().collect();
-        dests.sort_by(|a, b| b.1.cmp(&a.1));
-        dests.truncate(5);
+        let mut dest_refs: Vec<(&String, usize)> = self.dest_counts.iter().map(|(k, &v)| (k, v)).collect();
+        dest_refs.sort_by_key(|b| std::cmp::Reverse(b.1));
+        dest_refs.truncate(5);
+        let dests: Vec<(String, usize)> = dest_refs.into_iter().map(|(k, v)| (k.clone(), v)).collect();
 
         BusStatistics {
             total_telegrams: self.total_recorded,
@@ -366,13 +477,13 @@ impl TelegramRecorder {
             out.push_str(&format!(
                 "  <Telegram SequenceNumber=\"{}\" Timestamp=\"{}\" Service=\"{}\" SourceAddress=\"{}\" DestinationAddress=\"{}\" DPT=\"{}\" RawData=\"{}\">\n    <Value>{}</Value>\n  </Telegram>\n",
                 idx + 1,
-                tlg.timestamp,
-                tlg.telegram_type,
-                tlg.source,
-                tlg.destination,
-                tlg.dpt,
+                escape_xml(&tlg.timestamp),
+                escape_xml(&tlg.telegram_type),
+                escape_xml(&tlg.source),
+                escape_xml(&tlg.destination),
+                escape_xml(&tlg.dpt),
                 raw_hex,
-                tlg.value_formatted
+                escape_xml(&tlg.value_formatted)
             ));
         }
 

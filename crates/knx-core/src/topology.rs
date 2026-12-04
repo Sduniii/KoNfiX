@@ -239,24 +239,51 @@ impl TopologyManager {
         let line_prefix = format!("{}.", line.address); // e.g. "1.1."
         let coupler_addr_str = format!("{}.0", line.address);
 
-        // Subline devices: Address starts with "1.1." but is NOT the coupler itself ("1.1.0")
-        let subline_devices: Vec<&_> = project
-            .devices
-            .iter()
-            .filter(|d| d.individual_address.starts_with(&line_prefix) && d.individual_address != coupler_addr_str)
-            .collect();
+        // Subline & External devices
+        let mut sub_ga_devices: HashMap<String, Vec<String>> = HashMap::new();
+        let mut sub_ga_id_devices: HashMap<Uuid, Vec<String>> = HashMap::new();
+        let mut ext_ga_devices: HashMap<String, Vec<String>> = HashMap::new();
+        let mut ext_ga_id_devices: HashMap<Uuid, Vec<String>> = HashMap::new();
 
-        // External devices: All devices outside this subline (other lines or backbone)
-        let extline_devices: Vec<&_> = project
-            .devices
-            .iter()
-            .filter(|d| !d.individual_address.starts_with(&line_prefix) || d.individual_address == coupler_addr_str)
-            .collect();
+        for d in &project.devices {
+            let is_sub = d.individual_address.starts_with(&line_prefix) && d.individual_address != coupler_addr_str;
+            let label = format!("{} ({})", d.name, d.individual_address);
+            let mut seen_addrs: std::collections::HashSet<&str> = std::collections::HashSet::new();
+            let mut seen_ids: std::collections::HashSet<Uuid> = std::collections::HashSet::new();
 
-        // Canvas blocks are running 24/7 on the Server / Backbone IP
-        let has_canvas_blocks = !project.blocks.is_empty();
+            for ko in &d.communication_objects {
+                for ga_addr in &ko.group_addresses {
+                    if seen_addrs.insert(ga_addr.as_str()) {
+                        let map = if is_sub { &mut sub_ga_devices } else { &mut ext_ga_devices };
+                        map.entry(ga_addr.clone()).or_default().push(label.clone());
+                    }
+                }
+                for ga_id in &ko.group_address_ids {
+                    if seen_ids.insert(*ga_id) {
+                        let map = if is_sub { &mut sub_ga_id_devices } else { &mut ext_ga_id_devices };
+                        map.entry(*ga_id).or_default().push(label.clone());
+                    }
+                }
+            }
+        }
 
-        let mut entries: Vec<FilterTableEntry> = Vec::new();
+        // Precompute GA IDs used by Canvas Function Blocks
+        let mut block_ga_ids: std::collections::HashSet<Uuid> = std::collections::HashSet::new();
+        for b in &project.blocks {
+            for p in &b.inputs {
+                if let Some(gid) = p.group_address_id {
+                    block_ga_ids.insert(gid);
+                }
+            }
+            for p in &b.outputs {
+                if let Some(gid) = p.group_address_id {
+                    block_ga_ids.insert(gid);
+                }
+            }
+        }
+        let manual_forward_set: std::collections::HashSet<&str> = line.manual_forward_gas.iter().map(|s| s.as_str()).collect();
+
+        let mut entries: Vec<FilterTableEntry> = Vec::with_capacity(project.group_addresses.len());
         let mut forwarded_count = 0usize;
         let mut filtered_count = 0usize;
 
@@ -265,39 +292,37 @@ impl TopologyManager {
 
         // Process all configured Group Addresses
         for ga in &project.group_addresses {
-            // Which subline devices use this GA?
-            let sub_devs: Vec<String> = subline_devices
-                .iter()
-                .filter(|d| {
-                    d.communication_objects
-                        .iter()
-                        .any(|k| k.group_addresses.contains(&ga.address) || k.group_address_ids.contains(&ga.id))
-                })
-                .map(|d| format!("{} ({})", d.name, d.individual_address))
-                .collect();
+            let mut sub_devs: Vec<String> = Vec::new();
+            if let Some(v) = sub_ga_devices.get(&ga.address) {
+                sub_devs.extend(v.iter().cloned());
+            }
+            if let Some(v) = sub_ga_id_devices.get(&ga.id) {
+                for label in v {
+                    if !sub_devs.contains(label) {
+                        sub_devs.push(label.clone());
+                    }
+                }
+            }
 
-            // Which external devices use this GA?
-            let ext_devs: Vec<String> = extline_devices
-                .iter()
-                .filter(|d| {
-                    d.communication_objects
-                        .iter()
-                        .any(|k| k.group_addresses.contains(&ga.address) || k.group_address_ids.contains(&ga.id))
-                })
-                .map(|d| format!("{} ({})", d.name, d.individual_address))
-                .collect();
+            let mut ext_devs: Vec<String> = Vec::new();
+            if let Some(v) = ext_ga_devices.get(&ga.address) {
+                ext_devs.extend(v.iter().cloned());
+            }
+            if let Some(v) = ext_ga_id_devices.get(&ga.id) {
+                for label in v {
+                    if !ext_devs.contains(label) {
+                        ext_devs.push(label.clone());
+                    }
+                }
+            }
 
-            // Is this GA used by a Canvas Function Block?
-            let used_by_block = has_canvas_blocks && project.blocks.iter().any(|b| {
-                b.inputs.iter().any(|p| p.group_address_id == Some(ga.id))
-                    || b.outputs.iter().any(|p| p.group_address_id == Some(ga.id))
-            });
+            let used_by_block = block_ga_ids.contains(&ga.id);
 
             let sub_uses = !sub_devs.is_empty();
             let ext_uses = !ext_devs.is_empty() || used_by_block;
 
             // Decision: Forward if subline communicates with outside world, or if manually forced
-            let is_manual = line.manual_forward_gas.contains(&ga.address);
+            let is_manual = manual_forward_set.contains(ga.address.as_str());
             let action: FilterAction;
             let reason: String;
 
@@ -361,19 +386,17 @@ impl TopologyManager {
             });
         }
 
-        // Sort entries: Forwarded first, then by GA address
-        entries.sort_by(|a, b| {
-            if a.action != b.action {
-                match a.action {
-                    FilterAction::Forward => std::cmp::Ordering::Less,
-                    FilterAction::Block => std::cmp::Ordering::Greater,
-                }
-            } else {
-                // Natural GA sort
-                let a_parts: Vec<u16> = a.ga_address.split('/').filter_map(|s| s.parse().ok()).collect();
-                let b_parts: Vec<u16> = b.ga_address.split('/').filter_map(|s| s.parse().ok()).collect();
-                a_parts.cmp(&b_parts)
-            }
+        // Sort entries: Forwarded first, then by natural numeric GA address without allocating Vec per comparison
+        entries.sort_by_key(|e| {
+            let action_rank = match e.action {
+                FilterAction::Forward => 0u8,
+                FilterAction::Block => 1u8,
+            };
+            let mut parts = e.ga_address.split('/');
+            let main = parts.next().and_then(|s| s.parse::<u16>().ok()).unwrap_or(0);
+            let middle = parts.next().and_then(|s| s.parse::<u16>().ok()).unwrap_or(0);
+            let sub = parts.next().and_then(|s| s.parse::<u16>().ok()).unwrap_or(0);
+            (action_rank, main, middle, sub)
         });
 
         // Hex string of bitmap
@@ -681,9 +704,20 @@ impl TopologyManager {
             let actual_byte = if byte_idx < actual_bitmap.len() { actual_bitmap[byte_idx] } else { 0 };
             let expected_byte = if byte_idx < expected_bitmap.len() { expected_bitmap[byte_idx] } else { 0 };
 
+            // Fast-path: identical byte means all 8 GAs match without allocating any Strings
+            if actual_byte == expected_byte {
+                matching_bits_count += 8;
+                continue;
+            }
+
             for bit_idx in 0..8 {
                 let actual_bit = ((actual_byte >> bit_idx) & 1) == 1;
                 let expected_bit = ((expected_byte >> bit_idx) & 1) == 1;
+
+                if actual_bit == expected_bit {
+                    matching_bits_count += 1;
+                    continue;
+                }
 
                 let ga_num = (byte_idx as u16) * 8 + (bit_idx as u16);
                 let main = (ga_num >> 11) & 0x1F;
@@ -691,9 +725,7 @@ impl TopologyManager {
                 let sub = ga_num & 0xFF;
                 let ga_str = format!("{}/{}/{}", main, middle, sub);
 
-                if actual_bit == expected_bit {
-                    matching_bits_count += 1;
-                } else if expected_bit && !actual_bit {
+                if expected_bit && !actual_bit {
                     // Expected to forward, but coupler blocks!
                     let name = ga_names.get(&ga_str).cloned();
                     unexpectedly_blocked_gas.push(FilterDiscrepancy {
@@ -707,7 +739,7 @@ impl TopologyManager {
                             ga_str, name.unwrap_or_else(|| "Unbenannt".to_string()), line.address
                         ),
                     });
-                } else if !expected_bit && actual_bit {
+                } else {
                     // Coupler forwards, but should be blocked
                     let name = ga_names.get(&ga_str).cloned();
                     unexpectedly_forwarded_gas.push(FilterDiscrepancy {
@@ -875,6 +907,7 @@ mod tests {
                             group_address_ids: vec![ga_id_shared],
                             group_addresses: vec!["1/1/10".to_string()],
                             depends_on: None,
+                            dynamic_variants: vec![],
                         },
                         CommunicationObject {
                             id: "ko-2".to_string(),
@@ -890,6 +923,7 @@ mod tests {
                             group_address_ids: vec![ga_id_local],
                             group_addresses: vec!["1/1/20".to_string()],
                             depends_on: None,
+                            dynamic_variants: vec![],
                         },
                     ],
                     parameters: vec![],
@@ -930,6 +964,7 @@ mod tests {
                             group_address_ids: vec![ga_id_local],
                             group_addresses: vec!["1/1/20".to_string()],
                             depends_on: None,
+                            dynamic_variants: vec![],
                         },
                     ],
                     parameters: vec![],
@@ -970,6 +1005,7 @@ mod tests {
                             group_address_ids: vec![ga_id_shared],
                             group_addresses: vec!["1/1/10".to_string()],
                             depends_on: None,
+                            dynamic_variants: vec![],
                         },
                     ],
                     parameters: vec![],

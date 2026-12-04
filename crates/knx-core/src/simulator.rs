@@ -1,6 +1,6 @@
 use crate::astro::{calculate_solar_position, compass_direction};
 use crate::model::*;
-use chrono::{Timelike, Utc};
+use chrono::{Local, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -96,7 +96,9 @@ impl Simulator {
 
                 // Propagate along wire connections originating from this device & pin
                 for conn in &proj.connections {
-                    if conn.from_node_id == node_id && (conn.from_pin == pin || conn.from_pin.ends_with(&pin)) {
+                    if conn.from_node_id == node_id
+                        && (conn.from_pin == pin || conn.from_pin.ends_with(&format!("-{}", pin)))
+                    {
                         queue.push_back((conn.to_node_id, conn.to_pin.clone(), value.clone()));
                     }
                 }
@@ -118,8 +120,21 @@ impl Simulator {
                     let mut current_on = block.state.get("is_on").and_then(|v| v.as_bool()).unwrap_or(false);
                     let mut current_brightness = block.state.get("brightness").and_then(|v| v.as_u64()).unwrap_or(0);
 
-                    if pin == "t" || pin == "sw" || pin.ends_with("-t") {
+                    if pin == "t" || pin.ends_with("-t") {
                         current_on = !current_on;
+                        if current_on && current_brightness == 0 {
+                            current_brightness = 100;
+                        } else if !current_on {
+                            current_brightness = 0;
+                        }
+                        changed_outputs.push(("sw".to_string(), serde_json::json!(current_on), "1.001".to_string()));
+                        changed_outputs.push(("val".to_string(), serde_json::json!(current_brightness), "5.001".to_string()));
+                    } else if pin == "sw" || pin.ends_with("-sw") {
+                        if let Some(b) = value.as_bool() {
+                            current_on = b;
+                        } else {
+                            current_on = !current_on;
+                        }
                         if current_on && current_brightness == 0 {
                             current_brightness = 100;
                         } else if !current_on {
@@ -154,6 +169,7 @@ impl Simulator {
 
                 FunctionBlockType::BlindController => {
                     let mut pos = block.state.get("position").or_else(|| block.state.get("current_position")).and_then(|v| v.as_u64()).unwrap_or(0);
+                    let blade_pos = block.state.get("blade_position").and_then(|v| v.as_u64()).unwrap_or(50);
                     let mut is_moving = false;
 
                     if pin == "up" || pin.ends_with("-in-up") {
@@ -182,7 +198,7 @@ impl Simulator {
                         "position": pos,
                         "current_position": pos,
                         "is_moving": is_moving,
-                        "blade_position": 50,
+                        "blade_position": blade_pos,
                     });
                 }
 
@@ -309,6 +325,12 @@ impl Simulator {
                         (0u64, 0u64)
                     };
 
+                    let prev_wind = block.state.get("is_wind_alarm").and_then(|v| v.as_bool());
+                    let prev_sun = block.state.get("is_sun_protecting").and_then(|v| v.as_bool());
+                    let prev_pos = block.state.get("target_pos").and_then(|v| v.as_u64());
+                    let prev_blade = block.state.get("target_blade").and_then(|v| v.as_u64());
+                    let is_tick = pin == "tick";
+
                     block.state = serde_json::json!({
                         "wind_speed": wind_speed,
                         "rain": rain,
@@ -324,24 +346,37 @@ impl Simulator {
                         "target_blade": target_blade,
                     });
 
-                    changed_outputs.push(("wind_alarm".to_string(), serde_json::json!(is_wind_alarm), "1.005".to_string()));
-                    changed_outputs.push(("sun_active".to_string(), serde_json::json!(is_sun_protecting), "1.001".to_string()));
-                    changed_outputs.push(("target_pos".to_string(), serde_json::json!(target_pos), "5.001".to_string()));
-                    changed_outputs.push(("target_blade".to_string(), serde_json::json!(target_blade), "5.001".to_string()));
+                    if !is_tick || prev_wind != Some(is_wind_alarm) {
+                        changed_outputs.push(("wind_alarm".to_string(), serde_json::json!(is_wind_alarm), "1.005".to_string()));
+                    }
+                    if !is_tick || prev_sun != Some(is_sun_protecting) {
+                        changed_outputs.push(("sun_active".to_string(), serde_json::json!(is_sun_protecting), "1.001".to_string()));
+                    }
+                    if !is_tick || prev_pos != Some(target_pos) {
+                        changed_outputs.push(("target_pos".to_string(), serde_json::json!(target_pos), "5.001".to_string()));
+                    }
+                    if !is_tick || prev_blade != Some(target_blade) {
+                        changed_outputs.push(("target_blade".to_string(), serde_json::json!(target_blade), "5.001".to_string()));
+                    }
                 }
 
                 FunctionBlockType::TimerScheduler => {
                     let on_time = block.parameters.get("on_time").and_then(|v| v.as_str()).unwrap_or("07:00");
                     let off_time = block.parameters.get("off_time").and_then(|v| v.as_str()).unwrap_or("22:00");
                     let mut enabled = block.state.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+                    let prev_active = block.state.get("is_active").and_then(|v| v.as_bool());
 
                     if pin == "enable" {
                         enabled = value.as_bool().unwrap_or(true);
                     }
 
-                    let now_utc = Utc::now();
-                    let current_time_str = format!("{:02}:{:02}", now_utc.hour(), now_utc.minute());
-                    let is_in_window = current_time_str.as_str() >= on_time && current_time_str.as_str() < off_time;
+                    let now_local = Local::now();
+                    let current_time_str = format!("{:02}:{:02}", now_local.hour(), now_local.minute());
+                    let is_in_window = if on_time <= off_time {
+                        current_time_str.as_str() >= on_time && current_time_str.as_str() < off_time
+                    } else {
+                        current_time_str.as_str() >= on_time || current_time_str.as_str() < off_time
+                    };
                     let out_val = enabled && is_in_window;
 
                     block.state = serde_json::json!({
@@ -350,7 +385,9 @@ impl Simulator {
                         "current_time": current_time_str,
                     });
 
-                    changed_outputs.push(("out".to_string(), serde_json::json!(out_val), "1.001".to_string()));
+                    if pin != "tick" || prev_active != Some(out_val) {
+                        changed_outputs.push(("out".to_string(), serde_json::json!(out_val), "1.001".to_string()));
+                    }
                 }
 
                 FunctionBlockType::ThresholdSwitch => {
@@ -487,7 +524,7 @@ impl Simulator {
             // Emit KNX telegram for each output connected to a GroupAddress
             for (out_pin, out_val, dpt) in &changed_outputs {
                 let fallback_ga_id = output_pins.iter()
-                    .find(|(name, _)| name == out_pin || out_pin.ends_with(name))
+                    .find(|(name, _)| name == out_pin || out_pin.ends_with(&format!("-{}", name)))
                     .and_then(|(_, gid)| *gid);
 
                 let target_ga = proj.group_addresses.iter().find(|ga| {
@@ -515,7 +552,9 @@ impl Simulator {
 
                 // Propagate along wire connections: find connections from this block & pin
                 for conn in &proj.connections {
-                    if conn.from_node_id == block_id && (conn.from_pin == *out_pin || conn.from_pin.ends_with(out_pin)) {
+                    if conn.from_node_id == block_id
+                        && (conn.from_pin == *out_pin || conn.from_pin.ends_with(&format!("-{}", out_pin)))
+                    {
                         queue.push_back((conn.to_node_id, conn.to_pin.clone(), out_val.clone()));
                     }
                 }
@@ -809,6 +848,7 @@ mod tests {
             group_address_ids: vec![],
             group_addresses: vec!["4/0/18".to_string()],
             depends_on: None,
+            dynamic_variants: vec![],
         };
 
         let dev = KnxDevice {
@@ -900,6 +940,78 @@ mod tests {
         let light = proj.blocks.iter().find(|b| b.id == light_id).unwrap();
         assert_eq!(light.state.get("is_on").unwrap().as_bool(), Some(true));
         assert_eq!(light.state.get("brightness").unwrap().as_u64(), Some(100));
+    }
+
+    #[tokio::test]
+    async fn test_timer_scheduler_overnight_and_tick_noop() {
+        let timer_id = Uuid::new_v4();
+        let ga_id = Uuid::new_v4();
+
+        // Full 24h overnight window that is always active (23:59 -> 23:58 wraps overnight and covers every minute except 23:58)
+        let now_local = Local::now();
+        let active_on = format!("{:02}:{:02}", (now_local.hour() + 23) % 24, now_local.minute());
+        let active_off = format!("{:02}:{:02}", (now_local.hour() + 2) % 24, now_local.minute());
+
+        let timer_block = FunctionBlock {
+            id: timer_id,
+            name: "Nachtlicht".to_string(),
+            block_type: FunctionBlockType::TimerScheduler,
+            room_id: None,
+            position: Position { x: 0.0, y: 0.0 },
+            inputs: vec![],
+            outputs: vec![BlockPin {
+                id: "out".to_string(),
+                name: "out".to_string(),
+                description: "Ausgang".to_string(),
+                dpt: DptType::Dpt1_001,
+                direction: PinDirection::Output,
+                group_address_id: Some(ga_id),
+            }],
+            parameters: serde_json::json!({
+                "on_time": active_on,
+                "off_time": active_off,
+            }),
+            state: serde_json::json!({}),
+        };
+
+        let ga = GroupAddress {
+            id: ga_id,
+            address: "4/0/99".to_string(),
+            main: 4,
+            middle: 0,
+            sub: 99,
+            name: "Timer Out".to_string(),
+            dpt: "1.001".to_string(),
+            origin_block_id: Some(timer_id),
+            origin_pin_name: Some("out".to_string()),
+            ..Default::default()
+        };
+
+        let project = Arc::new(RwLock::new(Project {
+            id: Uuid::new_v4(),
+            name: "Timer Test".to_string(),
+            ga_scheme: GaScheme::TradeRoomFunction,
+            buildings: vec![],
+            floors: vec![],
+            rooms: vec![],
+            devices: vec![],
+            blocks: vec![timer_block],
+            connections: vec![],
+            group_addresses: vec![ga],
+            topology: None,
+            ..Default::default()
+        }));
+
+        let sim = Simulator::new(project.clone());
+
+        // First tick initializes state and emits telegram (active overnight)
+        let first = sim.tick_automation().await;
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].value_formatted, "EIN (1)");
+
+        // Second tick with unchanged state must NOT flood the bus
+        let second = sim.tick_automation().await;
+        assert!(second.is_empty(), "Repeated unchanged tick must not emit duplicate telegrams");
     }
 }
 

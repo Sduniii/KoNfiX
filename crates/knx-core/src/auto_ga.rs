@@ -76,8 +76,16 @@ impl AutoGaRouter {
             candidate_start += 5;
         }
 
-        // Fallback if full
-        1
+        // Build set of all occupied subs for this (main, middle) across all GAs (including custom GAs)
+        let mut occupied_any: std::collections::HashSet<u8> = std::collections::HashSet::new();
+        for ga in existing_gas {
+            if ga.main == main && ga.middle == middle {
+                occupied_any.insert(ga.sub);
+            }
+        }
+
+        // Fallback if full: still avoid colliding with any occupied GA
+        (1..=255).find(|sub| !occupied_any.contains(sub)).unwrap_or(1)
     }
 
     /// Finds next free sub address available across multiple middle groups (for TradeFunctionDevice scheme)
@@ -86,18 +94,18 @@ impl AutoGaRouter {
         main: u8,
         middle_groups: &[u8],
     ) -> u8 {
-        let mut candidate = 1u16;
-        while candidate <= 255 {
-            let sub = candidate as u8;
-            let collision = middle_groups.iter().any(|&mid| {
-                existing_gas
-                    .iter()
-                    .any(|ga| ga.main == main && ga.middle == mid && ga.sub == sub)
-            });
-            if !collision {
-                return sub;
+        let mid_set: std::collections::HashSet<u8> = middle_groups.iter().copied().collect();
+        let mut occupied_subs: std::collections::HashSet<u8> = std::collections::HashSet::new();
+        for ga in existing_gas {
+            if ga.main == main && mid_set.contains(&ga.middle) {
+                occupied_subs.insert(ga.sub);
             }
-            candidate += 1;
+        }
+
+        for candidate in 1u8..=255u8 {
+            if !occupied_subs.contains(&candidate) {
+                return candidate;
+            }
         }
         1
     }
@@ -1500,6 +1508,7 @@ mod tests {
             group_address_ids: vec![],
             group_addresses: vec![],
             depends_on: None,
+            dynamic_variants: vec![],
         };
 
         let ko_actuator = CommunicationObject {
@@ -1522,6 +1531,7 @@ mod tests {
             group_address_ids: vec![],
             group_addresses: vec![],
             depends_on: None,
+            dynamic_variants: vec![],
         };
 
         let dev1 = KnxDevice {
