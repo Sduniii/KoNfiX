@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { DetectedImportFile, ImportSummary } from '../../types/knx'
 import { fetchLocalImportFiles, importEtsCsv, importKnxproj } from '../../services/api'
+import { useTranslation } from '../../i18n/I18nContext'
 
 interface ImportModalProps {
   isOpen: boolean
@@ -25,12 +26,13 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   onClose,
   onImportSuccess,
 }) => {
+  const { t } = useTranslation()
   const [activeTab, setActiveTab] = useState<'local' | 'upload'>('local')
   const [localFiles, setLocalFiles] = useState<DetectedImportFile[]>([])
   const [selectedFile, setSelectedFile] = useState<DetectedImportFile | null>(null)
   const [uploadedFile, setUploadedFile] = useState<File | null>(null)
   const [password, setPassword] = useState('')
-  const [projectName, setProjectName] = useState('KNX Projekt')
+  const [projectName, setProjectName] = useState(() => t('importModal.defaultProjectName'))
   const [loading, setLoading] = useState(false)
   const [loadingFiles, setLoadingFiles] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -68,7 +70,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 
       if (activeTab === 'local') {
         if (!selectedFile) {
-          throw new Error('Bitte wähle eine Datei zum Importieren aus.')
+          throw new Error(t('importModal.errSelectFile'))
         }
 
         if (selectedFile.file_type === 'csv') {
@@ -85,7 +87,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         }
       } else {
         if (!uploadedFile) {
-          throw new Error('Bitte wähle eine Datei zum Hochladen aus.')
+          throw new Error(t('importModal.errSelectUpload'))
         }
 
         const ext = uploadedFile.name.split('.').pop()?.toLowerCase()
@@ -110,7 +112,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             projectName: projectName.trim() || uploadedFile.name.replace(/\.[^/.]+$/, ''),
           })
         } else {
-          throw new Error('Unterstützt werden nur .knxproj und .csv Dateien.')
+          throw new Error(t('importModal.errUnsupportedExt'))
         }
       }
 
@@ -118,7 +120,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       onImportSuccess()
     } catch (err: any) {
       console.error('Import error:', err)
-      setError(err.message || 'Import fehlgeschlagen.')
+      setError(err.message || t('importModal.errImportFailed'))
     } finally {
       setLoading(false)
     }
@@ -141,13 +143,13 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             </div>
             <div>
               <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
-                ETS Projekt & Gruppenadressen importieren
+                {t('importModal.title')}
                 <span className="text-[10px] font-normal bg-sky-500/20 text-sky-300 px-2 py-0.5 rounded-full">
                   .knxproj & .csv
                 </span>
               </h2>
               <p className="text-xs text-slate-400">
-                Liest Gruppenadressen, Stockwerke, Räume und Klemmen direkt aus deiner ETS-Konfiguration ein.
+                {t('importModal.subtitle')}
               </p>
             </div>
           </div>
@@ -172,7 +174,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
               }`}
             >
               <FolderArchive className="w-4 h-4" />
-              Gefundene lokale Dateien ({localFiles.length})
+              {t('importModal.tabLocal', { count: localFiles.length })}
             </button>
             <button
               onClick={() => setActiveTab('upload')}
@@ -183,7 +185,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
               }`}
             >
               <Upload className="w-4 h-4" />
-              Manuell hochladen (.knxproj / .csv)
+              {t('importModal.tabUpload')}
             </button>
           </div>
 
@@ -191,17 +193,17 @@ export const ImportModal: React.FC<ImportModalProps> = ({
           {activeTab === 'local' && (
             <div className="space-y-3">
               <div className="text-xs text-slate-300 font-medium">
-                Auf diesem PC erkannte ETS-Dateien:
+                {t('importModal.detectedFilesLabel')}
               </div>
 
               {loadingFiles ? (
                 <div className="py-8 flex items-center justify-center gap-2 text-xs text-slate-400">
                   <Loader2 className="w-4 h-4 animate-spin text-sky-400" />
-                  Suche nach ETS-Dateien in Standard-Verzeichnissen...
+                  {t('importModal.searchingLocalDirs')}
                 </div>
               ) : localFiles.length === 0 ? (
                 <div className="py-6 text-center text-xs text-slate-500 border border-dashed border-slate-800 rounded-lg">
-                  Keine lokalen .knxproj oder .csv Dateien automatisch gefunden. Nutze den Tab &quot;Manuell hochladen&quot;.
+                  {t('importModal.noLocalFilesFound')}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-2 max-h-56 overflow-y-auto pr-1">
@@ -269,10 +271,10 @@ export const ImportModal: React.FC<ImportModalProps> = ({
               >
                 <Upload className="w-8 h-8 text-slate-500 mb-2" />
                 <span className="text-xs font-medium text-slate-200">
-                  {uploadedFile ? uploadedFile.name : 'ETS Projekt (.knxproj) oder GA-Export (.csv) ablegen'}
+                  {uploadedFile ? uploadedFile.name : t('importModal.dropZonePrompt')}
                 </span>
                 <span className="text-[11px] text-slate-500 mt-1">
-                  Klicken zum Auswählen oder Drag & Drop
+                  {t('importModal.dropZoneHint')}
                 </span>
                 <input
                   id="knx-upload-input"
@@ -292,13 +294,13 @@ export const ImportModal: React.FC<ImportModalProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-800/80">
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Projektname im Konfigurator
+                {t('importModal.projectNameLabel')}
               </label>
               <input
                 type="text"
                 value={projectName}
                 onChange={(e) => setProjectName(e.target.value)}
-                placeholder="Mein KNX Haus"
+                placeholder={t('importModal.projectNamePlaceholder')}
                 className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-500"
               />
             </div>
@@ -308,15 +310,15 @@ export const ImportModal: React.FC<ImportModalProps> = ({
               <label className="block text-xs font-medium text-slate-300 mb-1.5 flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
                   <Lock className="w-3.5 h-3.5 text-slate-400" />
-                  ETS-Projektpasswort (optional)
+                  {t('importModal.passwordLabel')}
                 </span>
-                <span className="text-[10px] text-slate-500">Nur bei Schutz</span>
+                <span className="text-[10px] text-slate-500">{t('importModal.passwordOptionalBadge')}</span>
               </label>
               <input
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Falls in ETS verschlüsselt..."
+                placeholder={t('importModal.passwordPlaceholder')}
                 className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-500"
               />
             </div>
@@ -329,10 +331,10 @@ export const ImportModal: React.FC<ImportModalProps> = ({
               <div className="text-xs space-y-1">
                 <div className="font-semibold text-emerald-300">{summary.message}</div>
                 <div className="text-emerald-400/80 flex flex-wrap gap-x-4 gap-y-1 text-[11px] pt-1">
-                  <span>📍 {summary.group_address_count} Gruppenadressen</span>
-                  <span>🏠 {summary.room_count} Räume</span>
-                  <span>🏢 {summary.floor_count} Etagen</span>
-                  <span>⚡ {summary.block_count} Funktionsblöcke</span>
+                  <span>📍 {t('importModal.summaryGas', { count: summary.group_address_count })}</span>
+                  <span>🏠 {t('importModal.summaryRooms', { count: summary.room_count })}</span>
+                  <span>🏢 {t('importModal.summaryFloors', { count: summary.floor_count })}</span>
+                  <span>⚡ {t('importModal.summaryBlocks', { count: summary.block_count })}</span>
                 </div>
               </div>
             </div>
@@ -343,7 +345,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             <div className="p-4 rounded-lg bg-red-950/30 border border-red-500/30 flex items-start gap-3 text-red-400">
               <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
               <div className="text-xs">
-                <div className="font-semibold text-red-300">Import fehlgeschlagen</div>
+                <div className="font-semibold text-red-300">{t('importModal.errorTitle')}</div>
                 <div className="mt-0.5 text-red-400/90">{error}</div>
               </div>
             </div>
@@ -354,7 +356,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         <div className="px-6 py-4 border-t border-slate-800 bg-slate-950/40 flex items-center justify-between">
           <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
             <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            <span>Erstellt automatisch Raum-Tabs und verknüpft Live-Bustelegramme.</span>
+            <span>{t('importModal.footerHint')}</span>
           </div>
 
           <div className="flex items-center gap-3">
@@ -362,7 +364,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
               onClick={onClose}
               className="px-4 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-xs font-medium text-slate-300 transition-colors"
             >
-              {summary ? 'Schließen' : 'Abbrechen'}
+              {summary ? t('common.close') : t('common.cancel')}
             </button>
             <button
               onClick={handleImport}
@@ -370,7 +372,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
               className="px-5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold flex items-center gap-2 shadow-lg shadow-sky-600/20 transition-all"
             >
               {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>{summary ? 'Erneut importieren' : 'Projekt importieren'}</span>
+              <span>{summary ? t('importModal.reimportBtn') : t('importModal.importBtn')}</span>
             </button>
           </div>
         </div>

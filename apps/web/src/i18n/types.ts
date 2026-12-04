@@ -108,6 +108,15 @@ export interface Translations {
     manageRoutingDesc: string
     downloadBackupDesc: string
     restoreBackupDesc: string
+    versionTooltip: string
+    projectSummaryTooltip: string
+    toggleLeftSidebarTooltip: string
+    toggleRightSidebarTooltip: string
+    gatewayDaemonTooltip: string
+    daemonOnline: string
+    daemonOffline: string
+    settingsBtn: string
+    settingsTooltip: string
   }
   workspaces: {
     canvas: string
@@ -119,6 +128,10 @@ export interface Translations {
     diagnostics: string
     diagnosticsDesc: string
     diagnosticsTitle: string
+    floorplan: string
+    floorplanDesc: string
+    floorplanTitle: string
+    mobileNavLabel: string
   }
   canvas: {
     autoLayout: string
@@ -126,6 +139,22 @@ export interface Translations {
     fitViewTooltip: string
     gridPattern: string
     snap: string
+    gridLabel: string
+    snap16PxActive: string
+    snap16PxShort: string
+    altSnap16Px: string
+    freeDragHint: string
+    freeShort: string
+    selectToolTitle: string
+    panToolTitle: string
+    bezierTooltip: string
+    orthogonalTooltip: string
+    bezierLabel: string
+    orthogonalLabel: string
+    simPauseTooltip: string
+    simPlayTooltip: string
+    minimapHideTooltip: string
+    minimapShowTooltip: string
   }
   rooms: {
     title: string
@@ -183,6 +212,17 @@ export interface Translations {
     clickToFocus: string
     placedBadge: string
     placeOnCanvasTooltip: string
+    roomDevicesTooltip: string
+    roomBlocksTooltip: string
+    unassignedAddrLabel: string
+    deviceDragTooltip: string
+    focusPlacedTooltip: string
+    placeCardTooltip: string
+    showDevicePropsTooltip: string
+    placeAsBlockTooltip: string
+    placedInRoomTooltip: string
+    placedAlreadyTooltip: string
+    clickOrDragToPlaceTooltip: string
   }
   inspector: {
     title: string
@@ -278,6 +318,30 @@ export interface Translations {
     assignGaTitle: string
     unlinkTooltip: string
     linkGaTooltip: string
+    errFormatGa: string
+    errBoundsGa: string
+    errCollisionGa: string
+    errStartJob: string
+    errMarkSynced: string
+    pinLabel: string
+    lockedForAutoRouter: string
+    dimFadeTimeLabel: string
+    dimBrightnessLabel: string
+    blindTotalTimeLabel: string
+    blindSlatTimeLabel: string
+    autoAddressLine11Tooltip: string
+    compareDiffBtn: string
+    verifyBeforeFlashTooltip: string
+    partialFlashTooltip: string
+    moreProgModesTooltip: string
+    verifyDryRunTooltip: string
+    verifyAndFlashBtn: string
+    openKoParamModalTooltip: string
+    openDiagnosticsTooltip: string
+    schemeTradeRoom: string
+    schemeCompact: string
+    schemeFloorTrade: string
+    gaFixedLockedTooltip: string
   }
   nodes: {
     deviceBlock: {
@@ -299,11 +363,19 @@ export interface Translations {
       searchKoPlaceholder: string
       channelLabel: string
       addSelectedPins: string
+      pinLabel: string
+      activeCount: string
+      allCount: string
+      clearPinsBtn: string
+      visibleStatus: string
+      addBtn: string
+      secureActiveTooltip: string
     }
     actuator: {
       channelTitle: string
       loadInput: string
       linkedGaTitle: string
+      linkedGaPrefix: string
     }
     channelTerminal: {
       removeTooltip: string
@@ -312,6 +384,23 @@ export interface Translations {
       blindChannel: string
       switchChannel: string
       sensorChannel: string
+      clickToTriggerTooltip: string
+      busLabel: string
+    }
+    roomPortal: {
+      fromRoom: string
+      toRoom: string
+      jumpToRoomTooltip: string
+      externalDeviceFallback: string
+      knxSignalFallback: string
+    }
+    switchNode: {
+      switchSubtitle: string
+      keysAndOutputsTitle: string
+      linkedGaTooltip: string
+      clickToSendTooltip: string
+      pressBtn: string
+      wireTip: string
     }
     light: {
       blockTitle: string
@@ -321,6 +410,11 @@ export interface Translations {
       toggleTooltip: string
       deleteTooltip: string
       presence: string
+      inputsTitle: string
+      knxOutputsTitle: string
+      buttonLabel: string
+      gaSwitchTooltip: string
+      gaPresenceTooltip: string
     }
     blind: {
       blockTitle: string
@@ -338,6 +432,10 @@ export interface Translations {
       stepStop: string
       position: string
       deleteTooltip: string
+      pinUp: string
+      pinDown: string
+      gaUpTooltip: string
+      gaDownTooltip: string
     }
     climate: {
       blockTitle: string
@@ -348,6 +446,9 @@ export interface Translations {
       cooling: string
       mode: string
       deleteTooltip: string
+      pinSetpoint: string
+      pinValve: string
+      gaActTempTooltip: string
     }
     astro: {
       blockTitle: string
@@ -361,35 +462,76 @@ export interface Translations {
       simulateStorm: string
       stopSimulation: string
       stormAlarmActive: string
+      aboveHorizon: string
+      targetPosition: string
+      curtainHeight: string
+      weatherStation: string
+      windLabel: string
+      brightnessLabel: string
+      rainLabel: string
+      tempLabel: string
+      yesLabel: string
+      noLabel: string
+      cloudPresetBtn: string
+      sunPresetBtn: string
+      defaultSolarDir: string
     }
     logic: {
       simulateInputs: string
       truthTable: string
       deleteTooltip: string
+      inLabel: string
+      inputTooltip: string
     }
     timer: {
       blockTitle: string
       weeklySchedule: string
       timeWindows: string
       deleteTooltip: string
+      activeBadge: string
+      inactiveBadge: string
+      timeLabel: string
+      dayMon: string
+      dayTue: string
+      dayWed: string
+      dayThu: string
+      dayFri: string
+      daySat: string
+      daySun: string
+      enableClickDisable: string
+      disableClickEnable: string
     }
     threshold: {
       blockTitle: string
       threshold: string
       hysteresis: string
       deleteTooltip: string
+      actualValueLabel: string
+      onAboveLabel: string
+      offBelowLabel: string
     }
     staircase: {
       blockTitle: string
       duration: string
       trigger: string
       deleteTooltip: string
+      gaSwitchTooltip: string
     }
     scene: {
       blockTitle: string
       activeScene: string
       trigger: string
       deleteTooltip: string
+      pinAllOff: string
+      gaStepTooltip: string
+      gaAllOffTooltip: string
+      ch1Label: string
+      ch2Label: string
+      ch3Label: string
+      defaultC1: string
+      defaultC2: string
+      defaultC3: string
+      defaultC4: string
     }
     wire: {
       deleteTooltip: string
@@ -443,6 +585,35 @@ export interface Translations {
     copyGaToSender: string
     recActiveTooltip: string
     recInactiveTooltip: string
+    simulatorMode: string
+    statsBtn: string
+    statsTooltip: string
+    filterBtn: string
+    filterTooltip: string
+    exportTooltip: string
+    exportCsv: string
+    exportXml: string
+    importTooltip: string
+    dpt1Filter: string
+    dpt5Filter: string
+    dpt9Filter: string
+    sendCommandLabel: string
+    gaExamplePlaceholder: string
+    dpt1001Option: string
+    dpt1008Option: string
+    dpt1010Option: string
+    dpt5001Option: string
+    dpt9001Option: string
+    dpt7001Option: string
+    onVal1: string
+    offVal0: string
+    upVal0: string
+    downVal1: string
+    stopVal0: string
+    stepVal1: string
+    sentBtn: string
+    unknownGa: string
+    selectGaBtn: string
   }
   topology: {
     title: string
@@ -478,6 +649,155 @@ export interface Translations {
     linesCountLabel: string
     couplersCountLabel: string
     isolatedDevicesCountLabel: string
+    realtimeAutoRoutingBadge: string
+    subtitleDesc: string
+    areasCountBadge: string
+    linesCountBadge: string
+    couplersCountBadge: string
+    devicesCountBadge: string
+    addAreaShort: string
+    addLineShort: string
+    refreshTooltip: string
+    knxHierarchyTitle: string
+    linesConfiguredCount: string
+    devicesCountShort: string
+    couplerActive: string
+    deleteLineTooltip: string
+    deleteLineConfirm: string
+    noLinesInArea: string
+    mediumLabel: string
+    backboneLine: string
+    couplerAddressLabel: string
+    devicesLinkedCount: string
+    couplerModeLabel: string
+    modeFilterTitle: string
+    modeFilterShort: string
+    modeRouteTitle: string
+    modeRouteShort: string
+    modeBlockTitle: string
+    modeBlockShort: string
+    autoFilterTableTab: string
+    passBlockCount: string
+    devicesOnLineTab: string
+    integrityHealthTab: string
+    scoreBadge: string
+    bitmap8192Btn: string
+    binExportBtn: string
+    binExportTooltip: string
+    readingCouplerBtn: string
+    liveAuditBtn: string
+    liveAuditTooltip: string
+    flashingFilterBtn: string
+    flashCouplerBtn: string
+    flashCouplerTooltip: string
+    forwardedBit1: string
+    bitmapModalTitle: string
+    bitmapModalDesc: string
+    searchGaNamePlaceholder: string
+    filterAllCount: string
+    filterForwardCount: string
+    filterBlockCount: string
+    filterManualCount: string
+    colStatus: string
+    colGa: string
+    colGroupName: string
+    colDecisionReason: string
+    colOverride: string
+    statusForward: string
+    statusBlock: string
+    badgeManual: string
+    internalLabel: string
+    externalLabel: string
+    manualOverrideTooltip: string
+    releasedBtn: string
+    releaseBtn: string
+    noGasFound: string
+    devicesOnLineTitle: string
+    devicesOnLineDesc: string
+    colManufacturerModel: string
+    colKosLinked: string
+    colActions: string
+    kosCountFormat: string
+    kosAndParamsBtn: string
+    moveBtn: string
+    moveBtnTooltip: string
+    noDevicesOnLine: string
+    scoreLabel: string
+    integrityExcellent: string
+    integrityNeedsOpt: string
+    integrityCritical: string
+    etsTopologyEngine: string
+    integrityDesc: string
+    couplerValidationTitle: string
+    couplersAnalyzedCount: string
+    lineParen: string
+    forwardedLabel: string
+    blockedLabel: string
+    gasCount: string
+    blockedCrossLineTitle: string
+    blockedCrossLineDesc: string
+    crossLineAllForwarded: string
+    noCouplersConfigured: string
+    bandwidthAnalysisTitle: string
+    tpFrameModelDesc: string
+    colLine: string
+    colMedium: string
+    colDevices: string
+    colTotalKos: string
+    colEstimatedLoad: string
+    colStatusRight: string
+    linePrefix: string
+    conflictsWarningsTitle: string
+    devicePrefix: string
+    topologyFallbackPrefix: string
+    warningSeverityFallback: string
+    noLineSelectedTitle: string
+    noLineSelectedDesc: string
+    createAreaTitle: string
+    areaNumberLabel: string
+    area0Hint: string
+    areaNameLabel: string
+    mediumTypeLabel: string
+    mediumTpFull: string
+    mediumIpFull: string
+    mediumRfFull: string
+    createAreaBtn: string
+    createLineTitle: string
+    areaOptionLabel: string
+    lineNumberLabel: string
+    lineNumberHint: string
+    lineNameLabel: string
+    mediumTpShort: string
+    mediumIpShort: string
+    mediumRfShort: string
+    createLineBtn: string
+    moveDeviceTitle: string
+    moveDeviceDesc: string
+    targetLineLabel: string
+    movingBtn: string
+    moveDeviceBtn: string
+    auditModalTitle: string
+    auditSyncedBadge: string
+    auditDiscrepanciesBadge: string
+    auditModalDesc: string
+    auditCheckedBitsDesc: string
+    auditBlockedTitle: string
+    unnamedGa: string
+    auditForwardedTitle: string
+    freeGa: string
+    auditDiscrepancyHint: string
+    auditAllOk: string
+    flashTargetFilterBtn: string
+    errAuditCoupler: string
+    errFlashFilterTable: string
+    errUpdateFilterMode: string
+    errToggleManualGa: string
+    errCreateArea: string
+    errCreateLine: string
+    errDeleteLine: string
+    errMoveDevice: string
+    defaultNewAreaName: string
+    defaultNewLineName: string
   }
   diagnostics: {
     title: string
@@ -509,6 +829,137 @@ export interface Translations {
     noResponse: string
     programToThisAddress: string
     rereadDeviceInfo: string
+    managementLayerBadge: string
+    line11Option: string
+    line10Option: string
+    line12Option: string
+    line13Option: string
+    rangeLabel: string
+    scanLineBtn: string
+    searchProgBtn: string
+    collisionsBtn: string
+    programAddressBtn: string
+    collisionsAlert: string
+    gotoFirstCollision: string
+    offlineDevicesBanner: string
+    progModeActiveAlert: string
+    addressListLabel: string
+    detectedAtLabel: string
+    scanRunning: string
+    readyStatus: string
+    onlineOnBusLegend: string
+    inProjectLegend: string
+    gatewayLegend: string
+    freeLegend: string
+    scanningAddress: string
+    statusTooltipProg: string
+    statusTooltipGw: string
+    statusTooltipOnline: string
+    statusTooltipProj: string
+    statusTooltipFree: string
+    addressDetailsTitle: string
+    noAddressSelected: string
+    statusIpGateway: string
+    statusOnlineOnBus: string
+    configuredKnxDevice: string
+    manufacturerAndModel: string
+    readingDescriptor: string
+    systemBConfigured: string
+    noResponseUnoccupied: string
+    rttLabel: string
+    measuringRtt: string
+    progModeLabel: string
+    progModeActiveLed: string
+    progModeOff: string
+    showInCanvasEditor: string
+    locatingBlinkBtn: string
+    locateBlinkBtn: string
+    locateBlinkTooltip: string
+    locateSendingStatus: string
+    locateActiveStatus: string
+    tipHint: string
+    progModalTitle: string
+    progModalSubtitle: string
+    tabProgButton: string
+    tabSerialNumber: string
+    stepProgModeTitle: string
+    searchAgainBtn: string
+    scanningBusProgMode: string
+    deviceInProgDetected: string
+    oldAddressLabel: string
+    multipleProgDevicesTitle: string
+    multipleProgDevicesDesc: string
+    waitingForButtonTitle: string
+    waitingForButtonDesc: string
+    serialNumberLabel: string
+    serialPlaceholder: string
+    serialHint: string
+    stepTargetAddrTitle: string
+    targetAddrOccupiedWarn: string
+    stepAssignDeviceTitle: string
+    noDeviceLinkOption: string
+    etsFlowTitle: string
+    etsFlowStep1: string
+    etsFlowStep2: string
+    etsFlowStep3: string
+    waitingAndProgrammingBtn: string
+    writeAddressNowBtn: string
+    errStartScan: string
+    errStopScan: string
+    errProgModeSearch: string
+    errSerialMissing: string
+    errProgramBySerial: string
+  }
+  floorplan: {
+    floorLabel: string
+    noFloorsDefined: string
+    viewLiveLabel: string
+    viewLiveTooltip: string
+    viewCadLabel: string
+    viewCadTooltip: string
+    viewGridLabel: string
+    viewGridTooltip: string
+    cadConstructionTitle: string
+    toolSelect: string
+    toolWallOuter: string
+    toolWallInner: string
+    toolDoor: string
+    toolWindow: string
+    knxElementsTitle: string
+    addLightBtn: string
+    addBlindBtn: string
+    addClimateBtn: string
+    newLightDefault: string
+    newBlindDefault: string
+    newClimateDefault: string
+    blueprintTemplateTitle: string
+    replaceBlueprintBtn: string
+    uploadBlueprintBtn: string
+    opacityLabel: string
+    roomOverviewTitle: string
+    roomOverviewSubtitle: string
+    noRoomsOnFloor: string
+    devicesCountBadge: string
+    noDevicesLinked: string
+    switchActionBtn: string
+    blindUpDownBtn: string
+    roomLightDefaultName: string
+    addDeviceToRoomBtn: string
+    configureWidgetTitle: string
+    fieldLabel: string
+    fieldType: string
+    typeLightOpt: string
+    typeBlindOpt: string
+    typeClimateOpt: string
+    fieldRoom: string
+    roomNoneOpt: string
+    fieldSwitchGa: string
+    noGaAssignedOpt: string
+    fieldStateGa: string
+    sameAsSwitchGaOpt: string
+    zoomInTooltip: string
+    zoomOutTooltip: string
+    resetViewTooltip: string
   }
   catalog: {
     title: string
@@ -559,6 +1010,43 @@ export interface Translations {
     customChannelsTitle: string
     customAddChannelBtn: string
     customCreateDeviceBtn: string
+    loadingCatalog: string
+    noLocalMatches: string
+    noLocalDevicesHint: string
+    searchOnlineForBtn: string
+    searchingOnlineCatalog: string
+    onlineQueryErrorTitle: string
+    onlineEmptyHint: string
+    selectedDeviceLabel: string
+    maskLabel: string
+    busCurrentLabel: string
+    leaveAddrEmptyBtn: string
+    unaddressedHint: string
+    roomOptionalLabel: string
+    kosPreviewTab: string
+    paramsPreviewTab: string
+    loadingDetailsText: string
+    moreEntriesCount: string
+    selectLeftHint: string
+    errDownloadDevice: string
+    alertLegacyEtsFormat: string
+    alertInvalidCatalogFile: string
+    errParseYaml: string
+    defaultCustomModel: string
+    chSwitchOutput: string
+    chDimmerOutput: string
+    chBlindOutput: string
+    chHeatingOutput: string
+    chPushButtonInput: string
+    chPresenceInput: string
+    chTempInput: string
+    downloadedToast: string
+    syncedCountToast: string
+    syncErrorToast: string
+    yamlImportedToast: string
+    modalSubtitle: string
+    manufacturerPlaceholder: string
+    orderNumberPlaceholder: string
   }
   parameters: {
     title: string
@@ -608,6 +1096,55 @@ export interface Translations {
     etsModeTooltip: string
     saveAndFlashTooltip: string
     connectedWith: string
+    integerLabel: string
+    integerAllowedTooltip: string
+    allowedRangeTooltip: string
+    errNoDecimals: string
+    errMinVal: string
+    errMaxVal: string
+    errInvalidValue: string
+    ctrlParamFallback: string
+    errStartFlash: string
+    confirmUnsavedClose: string
+    missingAddressBadge: string
+    diffsDetectedCount: string
+    channelFilterLabel: string
+    allChannelsBtn: string
+    channelPillTooltip: string
+    noKosImportHint: string
+    dptTooltipFloat: string
+    dptTooltipInt: string
+    flagCommTitle: string
+    flagReadTitle: string
+    flagWriteTitle: string
+    flagTransmitTitle: string
+    flagUpdateTitle: string
+    pageInactiveTooltip: string
+    pageActiveCountTooltip: string
+    conditionallyRestricted: string
+    lockedBadge: string
+    memOffsetTooltip: string
+    valueChangedTitle: string
+    lockedPrerequisite: string
+    inPagePrefix: string
+    jumpToSettingTooltip: string
+    gotoSettingBtn: string
+    channelAssignHeader: string
+    channelAssignDesc: string
+    openKosGasForChannelTooltip: string
+    channelNameFieldLabel: string
+    saveNameTooltip: string
+    notAssignedOption: string
+    linkedGasOnChannel: string
+    activeCountShort: string
+    noGasOnChannelYet: string
+    moreCountShort: string
+    deviceIdLabel: string
+    hideTooltip: string
+    searchResultsTitle: string
+    activeParamsCount: string
+    changedCountBadge: string
+    conditionalDisabledTooltip: string
   }
   storage: {
     title: string
@@ -642,6 +1179,43 @@ export interface Translations {
     removeSigningKey: string
     hideKey: string
     showKey: string
+    mcpHeaderTitle: string
+    mcpHeaderSubtitle: string
+    mcpLiveBadge: string
+    signingKeyActiveBadge: string
+    removeBtnShort: string
+    signingKeyNotSetBadge: string
+    signingKeyPlaceholderConfigured: string
+    signingKeyPlaceholderNew: string
+    signingKeyDesc: string
+    resetToDefaultBtn: string
+    onlineDbDesc: string
+    dirProjectsDesc: string
+    dirViewsDesc: string
+    dirBackupsDesc: string
+    dirSettingsDesc: string
+    dirCatalogDesc: string
+    mcpToolSendDesc: string
+    mcpToolReadDesc: string
+    mcpToolSummaryDesc: string
+    mcpToolDevicesDesc: string
+    mcpToolGasDesc: string
+    mcpToolCatalogDesc: string
+    mcpToolGetParamsDesc: string
+    mcpToolSetParamDesc: string
+    errLoadSettings: string
+    errEmptyPath: string
+    settingsUpdatedMsg: string
+    errSavePath: string
+    errLoadProjectList: string
+    errLoadProjectName: string
+    errCreateProject: string
+    projectSingle: string
+    projectPlural: string
+    activeBadge: string
+    devicesCountShort: string
+    openBtnShort: string
+    shortcutSave: string
   }
   gateway: {
     title: string
@@ -686,6 +1260,24 @@ export interface Translations {
     tunnelUserId: string
     tunnelPassword: string
     deviceAuthKey: string
+    errMulticastNotFound: string
+    errKeyringPasswordRequired: string
+    errTunnelPasswordRequired: string
+    uploadAnotherKeyringLabel: string
+    selectedFileLabel: string
+    selectKeyringFileBtn: string
+    keyringPasswordLabel: string
+    keyringPasswordPlaceholder: string
+    chooseTargetTunnel: string
+    tunnelLabel: string
+    badgeRecommended: string
+    userIdHint: string
+    mediumLabel: string
+    keyringDecryptedToast: string
+    decryptionFailedError: string
+    ipSecureTitle: string
+    ipSecureDesc: string
+    foundKeyringsLabel: string
   }
   programming: {
     drawerTitle: string
@@ -733,6 +1325,12 @@ export interface Translations {
     twoStageBadge: string
     directBadge: string
     startingFlash: string
+    jobsCountBadge: string
+    blocksCountParen: string
+    deviceActualTooltip: string
+    errCancelJob: string
+    errRetryJob: string
+    errStartFlashJob: string
   }
   export: {
     title: string
@@ -753,6 +1351,24 @@ export interface Translations {
     unsignedWarning: string
     hideKey: string
     showKey: string
+    errExportFailed: string
+    secureDevicesNotice: string
+    etsSignatureTitle: string
+    keyReadyBadge: string
+    keyActiveBadge: string
+    noKeyBadge: string
+    importantEtsHintTitle: string
+    importantEtsHintDesc: string
+    importantEtsHintAction: string
+    keyFromSettingsActive: string
+    useOtherKeyBtn: string
+    enterOtherKeyLabel: string
+    enterKeyForImportLabel: string
+    backToDefaultBtn: string
+    keyTextareaPlaceholder: string
+    saveKeyPermanentlyLabel: string
+    ets6CryptoDesc: string
+    noPasswordHint: string
   }
   compare: {
     title: string
@@ -770,6 +1386,33 @@ export interface Translations {
     statusModified: string
     statusDeleted: string
     noGaLinked: string
+    etsBadge: string
+    compareWithLabel: string
+    orSeparator: string
+    liveActorFromBus: string
+    selectPhysicalDeviceOpt: string
+    selectAllBtn: string
+    deselectAllBtn: string
+    analyzingDiffs: string
+    noProjectSelectedDesc: string
+    differencesFoundCount: string
+    baseLabel: string
+    compareLabel: string
+    tabGasCount: string
+    tabDevicesCount: string
+    tabParamsCount: string
+    tabKoLinksCount: string
+    emptyVal: string
+    applyLiveValuesBtn: string
+    applyAllHardwareBtn: string
+    activeProjectFallback: string
+    liveHardwarePrefix: string
+    errLoadCompareProject: string
+    errInvalidProjectFile: string
+    errParseFile: string
+    errReadLiveDevice: string
+    errSyncLiveDevice: string
+    errMergeProjects: string
   }
   ga: {
     title: string
@@ -780,6 +1423,38 @@ export interface Translations {
     allStatus: string
     onlyWithDevices: string
     resetToAutoBtn: string
+    chooseSchemeTitle: string
+    chooseSchemeDesc: string
+    schemeFloorTradeTitle: string
+    badgeStandard: string
+    schemeFloorTradeDesc: string
+    example1110: string
+    schemeTradeRoomTitle: string
+    badgeZvei: string
+    schemeTradeRoomDesc: string
+    example1210: string
+    schemeTradeFuncTitle: string
+    badgeCompact: string
+    schemeTradeFuncDesc: string
+    example111And141: string
+    realtimeRoutingNoteTitle: string
+    realtimeRoutingNoteDesc: string
+    searchGaDptPlaceholder: string
+    tradeLighting: string
+    tradeShading: string
+    tradeClimate: string
+    statusAutoOnly: string
+    statusCustomOnly: string
+    colAddress: string
+    colNameAndDevices: string
+    noGasFound: string
+    statusLockedBadge: string
+    statusAutoBadge: string
+    editGaTooltip: string
+    doneBtn: string
+    errGaFormat: string
+    errGaBounds: string
+    errGaCollision: string
   }
   scenes: {
     title: string
@@ -798,5 +1473,107 @@ export interface Translations {
     saveScene: string
     adjustFadersHint: string
     moodLabel: string
+    mixer: string
+    channels: string
+    toastSavedAndActive: string
+    toastSaved: string
+    sceneNumberFallback: string
+    newMoodDefault: string
+    testBusTooltip: string
+    knxSceneLabel: string
+    presetNormal: string
+    presetCooking: string
+    presetTv: string
+    presetNight: string
+    presetAllOff: string
+    circuitMainLight: string
+    circuitWallLights: string
+    circuitLedStrip: string
+    circuitDiningPendant: string
+  }
+  importModal: {
+    title: string
+    subtitle: string
+    defaultProjectName: string
+    tabLocal: string
+    tabUpload: string
+    detectedFilesLabel: string
+    searchingLocalDirs: string
+    noLocalFilesFound: string
+    dropZonePrompt: string
+    dropZoneHint: string
+    projectNameLabel: string
+    projectNamePlaceholder: string
+    passwordLabel: string
+    passwordOptionalBadge: string
+    passwordPlaceholder: string
+    summaryGas: string
+    summaryRooms: string
+    summaryFloors: string
+    summaryBlocks: string
+    errorTitle: string
+    footerHint: string
+    reimportBtn: string
+    importBtn: string
+    errSelectFile: string
+    errSelectUpload: string
+    errUnsupportedExt: string
+    errImportFailed: string
+  }
+  security: {
+    title: string
+    certDetectedToast: string
+    errFdskLength: string
+    savedToast: string
+    errSaveConfig: string
+    scanCertTitle: string
+    scanCertDesc: string
+    scanBtn: string
+    serialLabel: string
+    serialPlaceholder: string
+    serialHint: string
+    enableSecureTitle: string
+    enableSecureDesc: string
+    fdskLabel: string
+    fdskPlaceholder: string
+    fdskHint: string
+    toolKeyTitle: string
+    toolKeyActive: string
+    toolKeyNotGenerated: string
+    toolKeyGenerating: string
+    toolKeyNone: string
+    generateToolKeyLabel: string
+    sequenceCounterLabel: string
+    plaintextNotice: string
+    infoBanner: string
+    qrScannerTitle: string
+    qrScanHint: string
+    qrSwitchCameraTooltip: string
+    qrCertDetectedTitle: string
+    qrUploadPhotoBtn: string
+    errCameraUnsupported: string
+    errCameraDenied: string
+    errCameraInit: string
+    errQrNotKnxCert: string
+    errQrNotFoundInImage: string
+  }
+  app: {
+    workspaceLoading: string
+    connectingBackend: string
+    backendUnreachable: string
+    errLoadProjectFile: string
+    engineLoading: string
+    connectionErrorTitle: string
+    retryBtn: string
+    errDiagWorkspace: string
+    errTopoWorkspace: string
+    errFloorplanWorkspace: string
+    errCanvasWorkspace: string
+    errBusMonitor: string
+    errKoParamModal: string
+    errorBoundaryDefaultTitle: string
+    errorBoundaryDescription: string
+    errorBoundaryRetry: string
+    errorBoundaryReload: string
   }
 }

@@ -15,27 +15,25 @@ interface SceneBlockNodeProps {
   }
 }
 
-const DEFAULT_CIRCUITS: LightCircuit[] = [
-  { id: 'c1', name: 'Decke', type: 'dimmer', color: '#f59e0b' },
-  { id: 'c2', name: 'Wand', type: 'dimmer', color: '#ec4899' },
-  { id: 'c3', name: 'Indirekt', type: 'dimmer', color: '#8b5cf6' },
-  { id: 'c4', name: 'Esstisch', type: 'dimmer', color: '#06b6d4' },
-]
-
-const DEFAULT_SCENES: SceneDefinition[] = [
-  { no: 1, name: 'Normal / Hell', icon: '☀️', values: { c1: 90, c2: 70, c3: 80, c4: 85 } },
-  { no: 2, name: 'Kochen / Essen', icon: '🍳', values: { c1: 100, c2: 80, c3: 40, c4: 100 } },
-  { no: 3, name: 'TV / Relax', icon: '🍿', values: { c1: 0, c2: 25, c3: 45, c4: 0 } },
-  { no: 4, name: 'Nacht / Orientierung', icon: '🌙', values: { c1: 0, c2: 10, c3: 15, c4: 0 } },
-  { no: 5, name: 'Alles Aus', icon: '🌑', values: { c1: 0, c2: 0, c3: 0, c4: 0 } },
-]
-
 export const SceneBlockNodeComponent: React.FC<SceneBlockNodeProps> = ({ data }) => {
   const { t } = useTranslation()
   const { block, groupAddresses, onAction, onDelete, onOpenMixer } = data
+  const defaultCircuits: LightCircuit[] = [
+    { id: 'c1', name: t('nodes.scene.defaultC1'), type: 'dimmer', color: '#f59e0b' },
+    { id: 'c2', name: t('nodes.scene.defaultC2'), type: 'dimmer', color: '#ec4899' },
+    { id: 'c3', name: t('nodes.scene.defaultC3'), type: 'dimmer', color: '#8b5cf6' },
+    { id: 'c4', name: t('nodes.scene.defaultC4'), type: 'dimmer', color: '#06b6d4' },
+  ]
+  const defaultScenes: SceneDefinition[] = [
+    { no: 1, name: t('scenes.presetNormal'), icon: '☀️', values: { c1: 90, c2: 70, c3: 80, c4: 85 } },
+    { no: 2, name: t('scenes.presetCooking'), icon: '🍳', values: { c1: 100, c2: 80, c3: 40, c4: 100 } },
+    { no: 3, name: t('scenes.presetTv'), icon: '🍿', values: { c1: 0, c2: 25, c3: 45, c4: 0 } },
+    { no: 4, name: t('scenes.presetNight'), icon: '🌙', values: { c1: 0, c2: 10, c3: 15, c4: 0 } },
+    { no: 5, name: t('scenes.presetAllOff'), icon: '🌑', values: { c1: 0, c2: 0, c3: 0, c4: 0 } },
+  ]
   const activeSceneNo = block.state?.active_scene ?? 1
-  const circuits: LightCircuit[] = block.parameters?.circuits || DEFAULT_CIRCUITS
-  const scenes: SceneDefinition[] = block.parameters?.scenes || DEFAULT_SCENES
+  const circuits: LightCircuit[] = block.parameters?.circuits || defaultCircuits
+  const scenes: SceneDefinition[] = block.parameters?.scenes || defaultScenes
   const faderValues: Record<string, number> = block.state?.fader_values || {}
 
   const activeScene = scenes.find((s) => s.no === activeSceneNo) || scenes[0]
@@ -223,7 +221,7 @@ export const SceneBlockNodeComponent: React.FC<SceneBlockNodeProps> = ({ data })
             </div>
             <span
               className="text-[10px] bg-slate-800/90 border border-slate-700/60 px-1.5 py-0.5 rounded text-sky-400 font-mono"
-              title="KNX Gruppenadresse: Weiterschalten (DPT 1.001)"
+              title={t('nodes.scene.gaStepTooltip')}
             >
               {getGa('trig') || 'Auto'}
             </span>
@@ -251,12 +249,12 @@ export const SceneBlockNodeComponent: React.FC<SceneBlockNodeProps> = ({ data })
                 id="all_off"
                 className="!w-3 !h-3 !bg-rose-500 !border-2 !border-slate-900 !-left-4"
               />
-              <span className="font-mono text-rose-400 font-semibold text-[11px]">AUS</span>
+              <span className="font-mono text-rose-400 font-semibold text-[11px]">{t('nodes.scene.pinAllOff')}</span>
               <span className="text-[11px]">{t('nodes.light.off')}</span>
             </div>
             <span
               className="text-[10px] bg-slate-800/90 border border-slate-700/60 px-1.5 py-0.5 rounded text-rose-400 font-mono"
-              title="KNX Gruppenadresse: Alles Aus (DPT 1.001)"
+              title={t('nodes.scene.gaAllOffTooltip')}
             >
               {getGa('all_off') || 'Auto'}
             </span>
@@ -283,7 +281,7 @@ export const SceneBlockNodeComponent: React.FC<SceneBlockNodeProps> = ({ data })
           </div>
 
           <div className="relative flex items-center justify-end gap-1.5 text-slate-300 py-0.5">
-            <span className="text-[10px] text-amber-400/80 font-mono">K1: Decke</span>
+            <span className="text-[10px] text-amber-400/80 font-mono">{t('nodes.scene.ch1Label')}</span>
             <span className="font-mono text-amber-400 font-semibold text-[11px]">CH1</span>
             <Handle
               type="source"
@@ -294,7 +292,7 @@ export const SceneBlockNodeComponent: React.FC<SceneBlockNodeProps> = ({ data })
           </div>
 
           <div className="relative flex items-center justify-end gap-1.5 text-slate-300 py-0.5">
-            <span className="text-[10px] text-pink-400/80 font-mono">K2: Wand</span>
+            <span className="text-[10px] text-pink-400/80 font-mono">{t('nodes.scene.ch2Label')}</span>
             <span className="font-mono text-pink-400 font-semibold text-[11px]">CH2</span>
             <Handle
               type="source"
@@ -305,7 +303,7 @@ export const SceneBlockNodeComponent: React.FC<SceneBlockNodeProps> = ({ data })
           </div>
 
           <div className="relative flex items-center justify-end gap-1.5 text-slate-300 py-0.5">
-            <span className="text-[10px] text-cyan-400/80 font-mono">K3: Indirekt</span>
+            <span className="text-[10px] text-cyan-400/80 font-mono">{t('nodes.scene.ch3Label')}</span>
             <span className="font-mono text-cyan-400 font-semibold text-[11px]">CH3</span>
             <Handle
               type="source"

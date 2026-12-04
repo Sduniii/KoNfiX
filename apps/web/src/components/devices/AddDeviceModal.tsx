@@ -142,10 +142,15 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
       // Bei neu importiertem Produkt Adresse zunächst leer lassen (Unadressiert)
       setDeviceAddress('')
       setCatalogMode('local')
-      setSyncStatusMessage(`Gerät '${importedProduct.name}' (${importedProduct.order_number}) erfolgreich heruntergeladen & im lokalen Katalog gespeichert!`)
+      setSyncStatusMessage(
+        t('catalog.downloadedToast', {
+          name: importedProduct.name,
+          orderNumber: importedProduct.order_number,
+        })
+      )
     } catch (err: any) {
       console.error('Online import error:', err)
-      setCatalogError(err.message || 'Fehler beim Herunterladen des Geräts.')
+      setCatalogError(err.message || t('catalog.errDownloadDevice'))
     } finally {
       setIsImportingOnline(null)
     }
@@ -238,9 +243,9 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
     setSyncStatusMessage(null)
     try {
       const res = await syncProjectWithCatalog()
-      setSyncStatusMessage(res.message || `${res.enriched_count} Geräte synchronisiert.`)
+      setSyncStatusMessage(res.message || t('catalog.syncedCountToast', { count: res.enriched_count }))
     } catch (err: any) {
-      setSyncStatusMessage(`Fehler beim Synchronisieren: ${err.message}`)
+      setSyncStatusMessage(t('catalog.syncErrorToast', { error: err.message }))
     } finally {
       setIsSyncingProject(false)
     }
@@ -274,7 +279,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
   const handleFileUpload = async (file: File) => {
     const lowerName = file.name.toLowerCase()
     if (lowerName.endsWith('.vd4') || lowerName.endsWith('.vd_') || lowerName.endsWith('.vd3') || lowerName.endsWith('.vd2') || lowerName.endsWith('.vd1')) {
-      alert(`Die Datei "${file.name}" ist ein veraltetes ETS-Format (Stand 2007) mit 32-Bit-Windows-DLLs.\n\nKoNfiX unterstützt moderne, standardisierte XML-basierte .knxprod-Archive.\nBitte verwende die offizielle .knxprod-Datei des Herstellers oder konvertiere die Datei einmalig über die ETS.`)
+      alert(t('catalog.alertLegacyEtsFormat', { name: file.name }))
       return
     }
 
@@ -282,7 +287,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
     const isKnxprod = lowerName.endsWith('.knxprod') || lowerName.endsWith('.zip')
 
     if (!isYaml && !isKnxprod) {
-      alert('Bitte eine gültige .knxprod oder .yaml / .yml Datei auswählen.')
+      alert(t('catalog.alertInvalidCatalogFile'))
       return
     }
 
@@ -297,10 +302,15 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
         setLastImportedProductId(imported.id)
         handleSelectProduct(imported)
         setDeviceAddress('')
-        setSyncStatusMessage(`YAML-Gerät '${imported.name}' (${imported.order_number}) erfolgreich importiert!`)
+        setSyncStatusMessage(
+          t('catalog.yamlImportedToast', {
+            name: imported.name,
+            orderNumber: imported.order_number,
+          })
+        )
       } catch (err: any) {
         console.error('YAML Import error:', err)
-        setCatalogError(err.message || 'Fehler beim Parsen der YAML-Gerätedefinition.')
+        setCatalogError(err.message || t('catalog.errParseYaml'))
       } finally {
         setIsUploading(false)
       }
@@ -497,7 +507,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
       id: deviceId,
       individual_address: targetAddr,
       manufacturer: customManufacturer.trim() || 'Generisch',
-      model: customModel.trim() || 'Standard-Gerät',
+      model: customModel.trim() || t('catalog.defaultCustomModel'),
       name: customName.trim(),
       channels,
       position: null,
@@ -528,7 +538,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                 </span>
               </h2>
               <p className="text-xs text-slate-400">
-                Wähle ein Gerät aus dem originalen Herstellerkatalog mit KOs & Parametern oder erstelle eigene Aktoren.
+                {t('catalog.modalSubtitle')}
               </p>
             </div>
           </div>
@@ -766,14 +776,14 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                   isLoadingCatalog ? (
                     <div className="flex flex-col items-center justify-center h-48 text-slate-400 gap-2">
                       <Loader2 className="w-6 h-6 animate-spin text-sky-400" />
-                      <span className="text-xs">Katalog wird geladen...</span>
+                      <span className="text-xs">{t('catalog.loadingCatalog')}</span>
                     </div>
                   ) : filteredKnxprod.length === 0 ? (
                     <div className="text-center py-10 px-4 rounded-xl bg-slate-950/40 border border-slate-800/80 space-y-3">
                       <div className="text-slate-400 text-xs">
                         {knxprodSearch.trim()
-                          ? `Keine lokalen Treffer für "${knxprodSearch}".`
-                          : 'Keine lokalen KNX-Geräte vorhanden. Importiere eine .knxprod oder .yaml Datei!'}
+                          ? t('catalog.noLocalMatches', { query: knxprodSearch })
+                          : t('catalog.noLocalDevicesHint')}
                       </div>
                       {knxprodSearch.trim() && (
                         <button
@@ -785,7 +795,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                           className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold shadow transition-colors"
                         >
                           <Globe className="w-3.5 h-3.5" />
-                          <span>In Online-Datenbank nach "{knxprodSearch}" suchen</span>
+                          <span>{t('catalog.searchOnlineForBtn', { query: knxprodSearch })}</span>
                         </button>
                       )}
                     </div>
@@ -814,7 +824,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                                 </span>
                                 {isNewlyImported && (
                                   <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 animate-pulse">
-                                    Neu importiert
+                                    {t('catalog.newlyImportedBadge')}
                                   </span>
                                 )}
                               </div>
@@ -853,13 +863,13 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                   isLoadingOnline ? (
                     <div className="flex flex-col items-center justify-center h-48 text-slate-400 gap-2">
                       <Loader2 className="w-6 h-6 animate-spin text-sky-400" />
-                      <span className="text-xs">Online-Katalog (db.konfix.sduni.de) wird durchsucht...</span>
+                      <span className="text-xs">{t('catalog.searchingOnlineCatalog')}</span>
                     </div>
                   ) : onlineError ? (
                     <div className="p-4 bg-red-950/40 border border-red-500/40 rounded-xl text-xs text-red-300 space-y-2">
                       <div className="flex items-center gap-2 font-semibold">
                         <AlertCircle className="w-4 h-4 text-red-400" />
-                        <span>Fehler bei der Online-Abfrage</span>
+                        <span>{t('catalog.onlineQueryErrorTitle')}</span>
                       </div>
                       <p className="text-[11px] text-red-400">{onlineError}</p>
                       <button
@@ -867,13 +877,13 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                         onClick={() => handleSearchOnline(knxprodSearch)}
                         className="px-2.5 py-1 bg-red-900/60 hover:bg-red-800 rounded-lg text-white text-[11px] font-medium transition-colors"
                       >
-                        Erneut versuchen
+                        {t('programming.retryJob')}
                       </button>
                     </div>
                   ) : onlineProducts.length === 0 ? (
                     <div className="text-center py-12 text-slate-500 text-xs italic space-y-1">
-                      <div>Keine Geräte im Online-Katalog gefunden.</div>
-                      <div className="text-[11px]">Versuche einen anderen Suchbegriff wie z. B. "AKS", "AKU", "MDT" oder "Schaltaktor".</div>
+                      <div>{t('catalog.noOnlineProductsFound')}</div>
+                      <div className="text-[11px]">{t('catalog.onlineEmptyHint')}</div>
                     </div>
                   ) : (
                     onlineProducts.map((dev) => (
@@ -917,7 +927,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                             ) : (
                               <DownloadCloud className="w-3 h-3" />
                             )}
-                            <span>Herunterladen &amp; Auswählen</span>
+                            <span>{t('catalog.downloadAndSelect')}</span>
                           </button>
                         </div>
                       </div>
@@ -936,7 +946,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                     <div className="p-3.5 rounded-xl border border-slate-800 bg-slate-900 space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                          Ausgewähltes Gerät
+                          {t('catalog.selectedDeviceLabel')}
                         </span>
                         <span className="font-mono text-xs font-bold text-sky-400">
                           {selectedSummary.order_number}
@@ -946,11 +956,11 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                         {selectedSummary.name}
                       </div>
                       <div className="flex flex-wrap gap-2 text-[10px] text-slate-400 pt-1 border-t border-slate-800">
-                        <span>Mask: {selectedSummary.mask_version}</span>
+                        <span>{t('catalog.maskLabel')} {selectedSummary.mask_version}</span>
                         <span>•</span>
-                        <span>Strom: {selectedSummary.bus_current_ma} mA</span>
+                        <span>{t('catalog.busCurrentLabel')} {selectedSummary.bus_current_ma} mA</span>
                         <span>•</span>
-                        <span>Kanäle: {selectedSummary.channel_count}</span>
+                        <span>{t('catalog.channelsCount')}: {selectedSummary.channel_count}</span>
                       </div>
                     </div>
 
@@ -959,7 +969,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                       <div>
                         <div className="flex items-center justify-between mb-1">
                           <label className="text-[11px] font-semibold text-slate-300">
-                            Physikalische KNX-Adresse:
+                            {t('catalog.templatePhysicalAddress')}
                           </label>
                           <div className="flex items-center gap-1.5">
                             {deviceAddress ? (
@@ -968,7 +978,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                                 onClick={() => setDeviceAddress('')}
                                 className="text-[10px] text-amber-400 hover:text-amber-300 underline"
                               >
-                                Adresse freilassen (-.-.-)
+                                {t('catalog.leaveAddrEmptyBtn')}
                               </button>
                             ) : (
                               <button
@@ -976,14 +986,14 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                                 onClick={() => setDeviceAddress(getNextIndividualAddress(existingDevices))}
                                 className="text-[10px] text-sky-400 hover:text-sky-300 underline"
                               >
-                                Nächste freie Adresse auto-füllen
+                                {t('catalog.autoFillNextAddr')}
                               </button>
                             )}
                           </div>
                         </div>
                         <input
                           type="text"
-                          placeholder="-.-.- (Unadressiert / Später vergeben)"
+                          placeholder={t('catalog.unassignedLater')}
                           value={deviceAddress}
                           onChange={(e) => setDeviceAddress(e.target.value)}
                           className={`w-full bg-slate-950 border rounded-lg px-3 py-1.5 text-xs font-mono font-bold outline-none transition-colors ${
@@ -995,14 +1005,14 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                         {!deviceAddress.trim() && (
                           <p className="text-[10px] text-red-400 mt-1 flex items-center gap-1 font-sans">
                             <span className="w-1.5 h-1.5 rounded-full bg-red-400 inline-block animate-pulse" />
-                            Gerät wird als unadressiert importiert und im Projekt rot hervorgehoben.
+                            {t('catalog.unaddressedHint')}
                           </p>
                         )}
                       </div>
 
                       <div>
                         <label className="text-[11px] font-semibold text-slate-300 block mb-1">
-                          Gerätename im Projekt:
+                          {t('catalog.templateDeviceName')}
                         </label>
                         <input
                           type="text"
@@ -1015,14 +1025,14 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
 
                       <div>
                         <label className="text-[11px] font-semibold text-slate-300 block mb-1">
-                          Raumzuweisung (Optional):
+                          {t('catalog.roomOptionalLabel')}
                         </label>
                         <select
                           value={selectedRoomId}
                           onChange={(e) => setSelectedRoomId(e.target.value)}
                           className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-200 outline-none focus:border-sky-500"
                         >
-                          <option value="">Kein Raum (Verteiler / Zentral)</option>
+                          <option value="">{t('catalog.noRoomCentral')}</option>
                           {rooms.map((r) => (
                             <option key={r.id} value={r.id}>
                               {r.name}
@@ -1045,7 +1055,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                                 : 'border-transparent text-slate-500 hover:text-slate-300'
                             }`}
                           >
-                            KOs Vorschau ({selectedProduct?.communication_objects.length ?? selectedSummary.ko_count})
+                            {t('catalog.kosPreviewTab', { count: selectedProduct?.communication_objects.length ?? selectedSummary.ko_count })}
                           </button>
                           <button
                             type="button"
@@ -1056,13 +1066,13 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                                 : 'border-transparent text-slate-500 hover:text-slate-300'
                             }`}
                           >
-                            Parameter Vorschau ({selectedProduct?.parameters.length ?? selectedSummary.param_count})
+                            {t('catalog.paramsPreviewTab', { count: selectedProduct?.parameters.length ?? selectedSummary.param_count })}
                           </button>
                         </div>
                         {isLoadingProductDetail && (
                           <div className="flex items-center gap-1 text-[10px] text-sky-400">
                             <Loader2 className="w-3 h-3 animate-spin" />
-                            <span>Laden...</span>
+                            <span>{t('common.loading')}</span>
                           </div>
                         )}
                       </div>
@@ -1070,7 +1080,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                       {isLoadingProductDetail && !selectedProduct ? (
                         <div className="flex flex-col items-center justify-center p-8 text-slate-400 gap-2">
                           <Loader2 className="w-5 h-5 animate-spin text-sky-400" />
-                          <span className="text-xs">Parameter & KOs werden geladen...</span>
+                          <span className="text-xs">{t('catalog.loadingDetailsText')}</span>
                         </div>
                       ) : selectedProduct ? (
 
@@ -1113,11 +1123,12 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                           ? selectedProduct.communication_objects.length
                           : selectedProduct.parameters.length) > 15 && (
                           <div className="text-[10px] text-center text-slate-500 pt-1 italic">
-                            ... und{' '}
-                            {(previewSubTab === 'kos'
-                              ? selectedProduct.communication_objects.length
-                              : selectedProduct.parameters.length) - 15}{' '}
-                            weitere
+                            {t('catalog.moreEntriesCount', {
+                              count:
+                                (previewSubTab === 'kos'
+                                  ? selectedProduct.communication_objects.length
+                                  : selectedProduct.parameters.length) - 15,
+                            })}
                           </div>
                         )}
                       </div>
@@ -1131,12 +1142,12 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                     className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold text-xs transition-colors shadow-lg shadow-sky-950"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>Gerät zum Projekt hinzufügen</span>
+                    <span>{t('catalog.addDeviceToProjectBtn')}</span>
                   </button>
                 </form>
               ) : (
                 <div className="flex-1 flex flex-col items-center justify-center text-slate-500 text-xs italic">
-                  Wähle links ein Gerät aus, um Details und KOs zu sehen.
+                  {t('catalog.selectLeftHint')}
                 </div>
               )}
             </div>
@@ -1303,7 +1314,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                   type="text"
                   value={customManufacturer}
                   onChange={(e) => setCustomManufacturer(e.target.value)}
-                  placeholder="z. B. MDT Technologies, Gira..."
+                  placeholder={t('catalog.manufacturerPlaceholder')}
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 outline-none focus:border-sky-500"
                 />
               </div>
@@ -1316,7 +1327,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                   type="text"
                   value={customModel}
                   onChange={(e) => setCustomModel(e.target.value)}
-                  placeholder="z. B. SCN-DALI64.03"
+                  placeholder={t('catalog.orderNumberPlaceholder')}
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 outline-none focus:border-sky-500"
                 />
               </div>
@@ -1373,13 +1384,13 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                       }}
                       className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200"
                     >
-                      <option value="SwitchOutput">Schaltausgang</option>
-                      <option value="DimmerOutput">Dimm-Ausgang</option>
-                      <option value="BlindOutput">Jalousie-Ausgang</option>
-                      <option value="HeatingOutput">Heizungsausgang</option>
-                      <option value="PushButtonInput">Taster-Eingang</option>
-                      <option value="PresenceSensorInput">Präsenz-Eingang</option>
-                      <option value="TempSensorInput">Temperatur-Eingang</option>
+                      <option value="SwitchOutput">{t('catalog.chSwitchOutput')}</option>
+                      <option value="DimmerOutput">{t('catalog.chDimmerOutput')}</option>
+                      <option value="BlindOutput">{t('catalog.chBlindOutput')}</option>
+                      <option value="HeatingOutput">{t('catalog.chHeatingOutput')}</option>
+                      <option value="PushButtonInput">{t('catalog.chPushButtonInput')}</option>
+                      <option value="PresenceSensorInput">{t('catalog.chPresenceInput')}</option>
+                      <option value="TempSensorInput">{t('catalog.chTempInput')}</option>
                     </select>
                     {customChannels.length > 1 && (
                       <button

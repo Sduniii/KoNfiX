@@ -1,6 +1,7 @@
 import React from 'react'
 import { Handle, Position } from '@xyflow/react'
 import { ToggleLeft } from 'lucide-react'
+import { useTranslation } from '../../../i18n'
 
 export interface SwitchChannelData {
   id: string
@@ -21,6 +22,7 @@ interface SwitchNodeProps {
 }
 
 export const SwitchNodeComponent: React.FC<SwitchNodeProps> = ({ data }) => {
+  const { t } = useTranslation()
   const { deviceAddress, deviceName, manufacturer, channels, onTriggerChannel } = data
 
   return (
@@ -34,7 +36,7 @@ export const SwitchNodeComponent: React.FC<SwitchNodeProps> = ({ data }) => {
           <div>
             <div className="text-xs font-semibold text-slate-100">{deviceName}</div>
             <div className="text-[10px] text-slate-400 font-mono">
-              {manufacturer || 'MDT'} • Taster ({channels.length} Tasten)
+              {t('nodes.switchNode.switchSubtitle', { manufacturer: manufacturer || 'MDT', count: channels.length })}
             </div>
           </div>
         </div>
@@ -46,7 +48,7 @@ export const SwitchNodeComponent: React.FC<SwitchNodeProps> = ({ data }) => {
       {/* Tasten / Channels list */}
       <div className="p-2.5 space-y-2 bg-slate-950/40">
         <div className="text-[10px] uppercase tracking-wider font-bold text-slate-500 px-1">
-          Tastenbelegung & Ausgänge
+          {t('nodes.switchNode.keysAndOutputsTitle')}
         </div>
 
         {channels.map((ch, idx) => (
@@ -62,7 +64,7 @@ export const SwitchNodeComponent: React.FC<SwitchNodeProps> = ({ data }) => {
                 {ch.gaAddress && (
                   <span
                     className="text-[9px] font-mono text-emerald-400 bg-emerald-950/80 px-1 py-0.5 rounded border border-emerald-800/40"
-                    title={`Verknüpfte KNX Gruppenadresse: ${ch.gaAddress}`}
+                    title={t('nodes.switchNode.linkedGaTooltip', { ga: ch.gaAddress })}
                   >
                     {ch.gaAddress}
                   </span>
@@ -76,10 +78,10 @@ export const SwitchNodeComponent: React.FC<SwitchNodeProps> = ({ data }) => {
                 e.stopPropagation()
                 onTriggerChannel?.(ch.id, ch.code)
               }}
-              title="Klicken zum Senden (1-Bit Telegramm)"
+              title={t('nodes.switchNode.clickToSendTooltip')}
               className="px-2 py-1 rounded bg-sky-600/30 hover:bg-sky-500 hover:text-slate-950 text-sky-300 border border-sky-500/40 text-[10px] font-bold font-mono transition-all active:scale-95 shrink-0"
             >
-              Drücken
+              {t('nodes.switchNode.pressBtn')}
             </button>
 
             {/* Output Handle for this specific button */}
@@ -94,7 +96,7 @@ export const SwitchNodeComponent: React.FC<SwitchNodeProps> = ({ data }) => {
       </div>
 
       <div className="px-3 py-1.5 border-t border-slate-800/80 text-[10px] text-slate-500 font-mono text-center">
-        Tipp: Ziehe von jedem blauen Punkt beliebig viele Leitungen
+        {t('nodes.switchNode.wireTip')}
       </div>
     </div>
   )

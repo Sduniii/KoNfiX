@@ -27,13 +27,13 @@ export const TimerBlockNodeComponent: React.FC<TimerBlockNodeProps> = ({ data })
   const activeDays = block.parameters?.active_days ?? [1, 2, 3, 4, 5] // Mo-Fr
 
   const daysLabels = [
-    { id: 1, label: 'Mo' },
-    { id: 2, label: 'Di' },
-    { id: 3, label: 'Mi' },
-    { id: 4, label: 'Do' },
-    { id: 5, label: 'Fr' },
-    { id: 6, label: 'Sa' },
-    { id: 7, label: 'So' },
+    { id: 1, label: t('nodes.timer.dayMon') },
+    { id: 2, label: t('nodes.timer.dayTue') },
+    { id: 3, label: t('nodes.timer.dayWed') },
+    { id: 4, label: t('nodes.timer.dayThu') },
+    { id: 5, label: t('nodes.timer.dayFri') },
+    { id: 6, label: t('nodes.timer.daySat') },
+    { id: 7, label: t('nodes.timer.daySun') },
   ]
 
   const getGa = (pinId: string) => {
@@ -70,7 +70,7 @@ export const TimerBlockNodeComponent: React.FC<TimerBlockNodeProps> = ({ data })
                 : 'bg-slate-800 text-slate-400 border-slate-700'
             }`}
           >
-            {isActive ? 'AKTIV (1)' : 'INAKTIV (0)'}
+            {isActive ? t('nodes.timer.activeBadge') : t('nodes.timer.inactiveBadge')}
           </div>
 
           {onDelete && (
@@ -99,7 +99,7 @@ export const TimerBlockNodeComponent: React.FC<TimerBlockNodeProps> = ({ data })
             </div>
           </div>
           <div className="text-right">
-            <span className="text-slate-400">Time:</span>
+            <span className="text-slate-400">{t('nodes.timer.timeLabel')}:</span>
             <div className="font-mono font-bold text-sky-400 mt-0.5">{currentTime}</div>
           </div>
         </div>
@@ -143,12 +143,12 @@ export const TimerBlockNodeComponent: React.FC<TimerBlockNodeProps> = ({ data })
           {enabled ? (
             <>
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Enable (Click: Disable)</span>
+              <span>{t('nodes.timer.enableClickDisable')}</span>
             </>
           ) : (
             <>
               <XCircle className="w-3.5 h-3.5 text-red-400" />
-              <span>Disable (Click: Enable)</span>
+              <span>{t('nodes.timer.disableClickEnable')}</span>
             </>
           )}
         </button>

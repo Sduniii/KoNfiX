@@ -100,7 +100,7 @@ export const ProgrammingJobDrawer: React.FC<ProgrammingJobDrawerProps> = ({
       setJobs(list)
       if (onJobsUpdated) onJobsUpdated()
     } catch (err: any) {
-      alert(err.message || 'Fehler beim Abbrechen des Jobs')
+      alert(err.message || t('programming.errCancelJob'))
     }
   }
 
@@ -112,7 +112,7 @@ export const ProgrammingJobDrawer: React.FC<ProgrammingJobDrawerProps> = ({
       setSelectedJobId(newJob.id)
       if (onJobsUpdated) onJobsUpdated()
     } catch (err: any) {
-      alert(err.message || 'Fehler beim Neustarten des Jobs')
+      alert(err.message || t('programming.errRetryJob'))
     }
   }
 
@@ -129,7 +129,7 @@ export const ProgrammingJobDrawer: React.FC<ProgrammingJobDrawerProps> = ({
       setSelectedJobId(newJob.id)
       if (onJobsUpdated) onJobsUpdated()
     } catch (err: any) {
-      alert(err.message || 'Fehler beim Starten des Flash-Vorgangs')
+      alert(err.message || t('programming.errStartFlashJob'))
     }
   }
 
@@ -196,7 +196,7 @@ export const ProgrammingJobDrawer: React.FC<ProgrammingJobDrawerProps> = ({
                 {t('programming.drawerTitle')}
               </span>
               <span className="text-[10px] font-mono bg-slate-800 text-slate-300 px-1.5 py-0.2 rounded">
-                {jobs.length} Jobs
+                {t('programming.jobsCountBadge', { count: jobs.length })}
               </span>
             </div>
             <button
@@ -341,7 +341,7 @@ export const ProgrammingJobDrawer: React.FC<ProgrammingJobDrawerProps> = ({
                             <ShieldCheck className="w-4 h-4" />
                             <span>
                               {selectedJob.verification_report.diff_bytes_count} {t('programming.diffBytes')}
-                              ({selectedJob.verification_report.diff_chunks.length} Blöcke)
+                              {t('programming.blocksCountParen', { count: selectedJob.verification_report.diff_chunks.length })}
                             </span>
                           </div>
                         )}
@@ -408,7 +408,7 @@ export const ProgrammingJobDrawer: React.FC<ProgrammingJobDrawerProps> = ({
                                   0x{chk.address.toString(16).toUpperCase().padStart(4, '0')} [{chk.segment_name}]:
                                 </span>
                                 <div className="flex items-center gap-2">
-                                  <span className="text-rose-400/90 font-mono" title="Aktor (Ist)">{chk.device_bytes_hex}</span>
+                                  <span className="text-rose-400/90 font-mono" title={t('programming.deviceActualTooltip')}>{chk.device_bytes_hex}</span>
                                   <span className="text-slate-500">vs</span>
                                   <span className="text-emerald-400 font-bold font-mono" title={t('programming.projectTargetState')}>{chk.target_bytes_hex}</span>
                                 </div>

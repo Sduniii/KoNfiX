@@ -133,7 +133,7 @@ export const LightBlockNodeComponent: React.FC<LightBlockNodeProps> = ({ data })
         {/* Left: Inputs */}
         <div className="space-y-2">
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-            Eingänge
+            {t('nodes.light.inputsTitle')}
           </div>
           <div className="relative flex items-center justify-between text-slate-300 py-0.5 pr-1">
             <div className="flex items-center gap-1.5">
@@ -144,11 +144,11 @@ export const LightBlockNodeComponent: React.FC<LightBlockNodeProps> = ({ data })
                 className="!w-3 !h-3 !bg-sky-500 !border-2 !border-slate-900 !-left-4"
               />
               <span className="font-mono text-sky-400 font-semibold text-[11px]">T</span>
-              <span className="text-[11px]">Taster</span>
+              <span className="text-[11px]">{t('nodes.light.buttonLabel')}</span>
             </div>
             <span
               className="text-[10px] bg-slate-800/90 border border-slate-700/60 px-1.5 py-0.5 rounded text-sky-400 font-mono"
-              title="KNX Gruppenadresse: Schalten (DPT 1.001)"
+              title={t('nodes.light.gaSwitchTooltip')}
             >
               {getGa('t') || 'Auto'}
             </span>
@@ -163,11 +163,11 @@ export const LightBlockNodeComponent: React.FC<LightBlockNodeProps> = ({ data })
                 className="!w-3 !h-3 !bg-sky-500 !border-2 !border-slate-900 !-left-4"
               />
               <span className="font-mono text-sky-400 font-semibold text-[11px]">P</span>
-              <span className="text-[11px]">Präsenz</span>
+              <span className="text-[11px]">{t('nodes.light.presence')}</span>
             </div>
             <span
               className="text-[10px] bg-slate-800/90 border border-slate-700/60 px-1.5 py-0.5 rounded text-sky-400 font-mono"
-              title="KNX Gruppenadresse: Schalten / Präsenz"
+              title={t('nodes.light.gaPresenceTooltip')}
             >
               {getGa('p') || 'Auto'}
             </span>
@@ -177,7 +177,7 @@ export const LightBlockNodeComponent: React.FC<LightBlockNodeProps> = ({ data })
         {/* Right: Outputs */}
         <div className="space-y-2 text-right">
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-            KNX Ausgänge (Auto-GA)
+            {t('nodes.light.knxOutputsTitle')}
           </div>
 
           <div className="relative flex items-center justify-end gap-1.5 text-slate-300 py-0.5">

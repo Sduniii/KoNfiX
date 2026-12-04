@@ -92,7 +92,7 @@ export const LogicBlockNodeComponent: React.FC<LogicBlockNodeProps> = ({ data })
                 : 'bg-slate-800/60 border-slate-700 text-slate-400'
             }`}
           >
-            <span>In 1</span>
+            <span>{t('nodes.logic.inLabel', { num: 1 })}</span>
             {in1 ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> : <XCircle className="w-3.5 h-3.5 text-slate-600" />}
           </button>
 
@@ -104,7 +104,7 @@ export const LogicBlockNodeComponent: React.FC<LogicBlockNodeProps> = ({ data })
                 : 'bg-slate-800/60 border-slate-700 text-slate-400'
             }`}
           >
-            <span>In 2</span>
+            <span>{t('nodes.logic.inLabel', { num: 2 })}</span>
             {in2 ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> : <XCircle className="w-3.5 h-3.5 text-slate-600" />}
           </button>
         </div>
@@ -123,11 +123,11 @@ export const LogicBlockNodeComponent: React.FC<LogicBlockNodeProps> = ({ data })
                 className="!w-3 !h-3 !bg-sky-500 !border-2 !border-slate-900 !-left-4"
               />
               <span className="font-mono text-sky-400 font-semibold text-[11px]">IN1</span>
-              <span className="text-[11px]">In 1</span>
+              <span className="text-[11px]">{t('nodes.logic.inLabel', { num: 1 })}</span>
             </div>
             <span
               className="text-[10px] bg-slate-800/90 border border-slate-700/60 px-1.5 py-0.5 rounded text-sky-400 font-mono"
-              title="Logikeingang 1"
+              title={t('nodes.logic.inputTooltip', { num: 1 })}
             >
               {getGa('in1') || 'Auto'}
             </span>
@@ -142,11 +142,11 @@ export const LogicBlockNodeComponent: React.FC<LogicBlockNodeProps> = ({ data })
                 className="!w-3 !h-3 !bg-sky-500 !border-2 !border-slate-900 !-left-4"
               />
               <span className="font-mono text-sky-400 font-semibold text-[11px]">IN2</span>
-              <span className="text-[11px]">In 2</span>
+              <span className="text-[11px]">{t('nodes.logic.inLabel', { num: 2 })}</span>
             </div>
             <span
               className="text-[10px] bg-slate-800/90 border border-slate-700/60 px-1.5 py-0.5 rounded text-sky-400 font-mono"
-              title="Logikeingang 2"
+              title={t('nodes.logic.inputTooltip', { num: 2 })}
             >
               {getGa('in2') || 'Auto'}
             </span>

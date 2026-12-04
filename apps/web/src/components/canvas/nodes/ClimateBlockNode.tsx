@@ -120,7 +120,7 @@ export const ClimateBlockNodeComponent: React.FC<ClimateBlockNodeProps> = ({ dat
             </div>
             <span
               className="text-[10px] bg-slate-800/90 border border-slate-700/60 px-1.5 py-0.5 rounded text-sky-400 font-mono"
-              title="KNX Gruppenadresse: Ist-Temperatur (DPT 9.001)"
+              title={t('nodes.climate.gaActTempTooltip')}
             >
               {getGa('t_act') || 'Auto'}
             </span>
@@ -137,7 +137,7 @@ export const ClimateBlockNodeComponent: React.FC<ClimateBlockNodeProps> = ({ dat
             <span className="text-[10px] bg-slate-800 px-1.5 py-0.5 rounded text-orange-400 font-mono">
               {getGa('t_set') || 'Auto'}
             </span>
-            <span className="font-mono text-orange-400 font-semibold text-[11px]">SOLL</span>
+            <span className="font-mono text-orange-400 font-semibold text-[11px]">{t('nodes.climate.pinSetpoint')}</span>
             <Handle
               type="source"
               position={Position.Right}
@@ -150,7 +150,7 @@ export const ClimateBlockNodeComponent: React.FC<ClimateBlockNodeProps> = ({ dat
             <span className="text-[10px] bg-slate-800 px-1.5 py-0.5 rounded text-orange-400 font-mono">
               {getGa('heat_val') || 'Auto'}
             </span>
-            <span className="font-mono text-orange-400 font-semibold text-[11px]">VENTIL</span>
+            <span className="font-mono text-orange-400 font-semibold text-[11px]">{t('nodes.climate.pinValve')}</span>
             <Handle
               type="source"
               position={Position.Right}

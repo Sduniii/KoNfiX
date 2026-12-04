@@ -73,7 +73,7 @@ export const DeviceSecurityModal: React.FC<DeviceSecurityModalProps> = ({
       setFdsk(result.fdsk)
       setIsEnabled(true)
     }
-    setSuccessMessage('Gerätezertifikat erkannt: Seriennummer & FDSK automatisch übernommen!')
+    setSuccessMessage(t('security.certDetectedToast'))
   }
 
   const handleSave = async () => {
@@ -81,7 +81,7 @@ export const DeviceSecurityModal: React.FC<DeviceSecurityModalProps> = ({
     setSuccessMessage(null)
 
     if (isEnabled && fdsk.trim() && !isValidFdskLength) {
-      setError('Der FDSK muss genau 16 Bytes (32 Hex-Zeichen) lang sein.')
+      setError(t('security.errFdskLength'))
       return
     }
 
@@ -94,7 +94,7 @@ export const DeviceSecurityModal: React.FC<DeviceSecurityModalProps> = ({
         generate_new_tool_key: generateNewToolKey,
       })
 
-      setSuccessMessage('Sicherheitseinstellungen erfolgreich aktualisiert.')
+      setSuccessMessage(t('security.savedToast'))
       if (onSecuritySaved) {
         onSecuritySaved()
       }
@@ -102,7 +102,7 @@ export const DeviceSecurityModal: React.FC<DeviceSecurityModalProps> = ({
         onClose()
       }, 700)
     } catch (err: any) {
-      setError(err.message || 'Fehler beim Speichern der Sicherheitskonfiguration')
+      setError(err.message || t('security.errSaveConfig'))
     } finally {
       setIsSaving(false)
     }
@@ -125,7 +125,7 @@ export const DeviceSecurityModal: React.FC<DeviceSecurityModalProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-base font-semibold text-slate-100">KNX Data Secure (TP)</h3>
+                <h3 className="text-base font-semibold text-slate-100">{t('security.title')}</h3>
                 <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20">
                   {device.individual_address}
                 </span>
@@ -164,9 +164,9 @@ export const DeviceSecurityModal: React.FC<DeviceSecurityModalProps> = ({
                 <QrCode className="w-4 h-4" />
               </div>
               <div>
-                <div className="text-xs font-bold text-slate-100">Gerätezertifikat scannen</div>
+                <div className="text-xs font-bold text-slate-100">{t('security.scanCertTitle')}</div>
                 <div className="text-[10px] text-slate-400">
-                  QR-Code am Aktor per Kamera oder Foto einlesen
+                  {t('security.scanCertDesc')}
                 </div>
               </div>
             </div>
@@ -176,24 +176,24 @@ export const DeviceSecurityModal: React.FC<DeviceSecurityModalProps> = ({
               className="py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm shadow-emerald-600/30 transition-colors"
             >
               <Camera className="w-3.5 h-3.5" />
-              <span>{t('diagnostics.scanLine')}</span>
+              <span>{t('security.scanBtn')}</span>
             </button>
           </div>
 
           {/* Hardware Serial Number Input */}
           <div className="space-y-1.5">
             <label className="block text-xs font-medium text-slate-300">
-              Geräte-Seriennummer (Hardware-ID für Direkt-Adressierung)
+              {t('security.serialLabel')}
             </label>
             <input
               type="text"
               value={serialNumber}
               onChange={(e) => setSerialNumber(e.target.value)}
-              placeholder="z. B. 00:83:76:8A:0C:65 oder 0083768A0C65"
+              placeholder={t('security.serialPlaceholder')}
               className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-amber-500/60 transition-colors"
             />
             <p className="text-[10px] text-slate-500">
-              Ermöglicht das Programmieren der physikalischen Adresse ohne Betätigen der Programmiertaste.
+              {t('security.serialHint')}
             </p>
           </div>
 
@@ -201,10 +201,10 @@ export const DeviceSecurityModal: React.FC<DeviceSecurityModalProps> = ({
           <div className="p-3.5 bg-slate-950/40 rounded-xl border border-slate-800/80 flex items-center justify-between">
             <div className="space-y-0.5">
               <div className="text-xs font-semibold text-slate-200">
-                KNX Data Secure Verschlüsselung
+                {t('security.enableSecureTitle')}
               </div>
               <div className="text-[11px] text-slate-400">
-                Verschlüsselt Management- & Gruppen-Telegramme auf TP via AES-128-CCM
+                {t('security.enableSecureDesc')}
               </div>
             </div>
             <label className="relative inline-flex items-center cursor-pointer">
@@ -223,14 +223,14 @@ export const DeviceSecurityModal: React.FC<DeviceSecurityModalProps> = ({
               {/* FDSK Input */}
               <div className="space-y-1.5">
                 <label className="block text-xs font-medium text-slate-300">
-                  Factory Default Setup Key (FDSK)
+                  {t('security.fdskLabel')}
                 </label>
                 <div className="relative">
                   <input
                     type="text"
                     value={fdsk}
                     onChange={(e) => setFdsk(e.target.value)}
-                    placeholder="z. B. 0123456789ABCDEF0123456789ABCDEF oder XXXXX-XXXXX-..."
+                    placeholder={t('security.fdskPlaceholder')}
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-amber-500/60 transition-colors"
                   />
                   {fdsk.trim() && (
@@ -246,7 +246,7 @@ export const DeviceSecurityModal: React.FC<DeviceSecurityModalProps> = ({
                   )}
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Der FDSK befindet sich auf dem Geräteaufkleber oder Beipackzettel des KNX-Geräts.
+                  {t('security.fdskHint')}
                 </p>
               </div>
 
@@ -255,21 +255,21 @@ export const DeviceSecurityModal: React.FC<DeviceSecurityModalProps> = ({
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
                     <Key className="w-3.5 h-3.5 text-amber-400" />
-                    Individueller Tool-Key
+                    {t('security.toolKeyTitle')}
                   </span>
                   {device.security?.tool_key ? (
                     <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                      Aktiv
+                      {t('security.toolKeyActive')}
                     </span>
                   ) : (
                     <span className="text-[10px] font-mono text-slate-500 bg-slate-800 px-2 py-0.5 rounded">
-                      Nicht generiert
+                      {t('security.toolKeyNotGenerated')}
                     </span>
                   )}
                 </div>
 
                 <div className="font-mono text-[11px] text-slate-400 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800 truncate">
-                  {device.security?.tool_key || (generateNewToolKey ? 'Wird beim Speichern neu generiert...' : 'Kein Tool-Key gespeichert')}
+                  {device.security?.tool_key || (generateNewToolKey ? t('security.toolKeyGenerating') : t('security.toolKeyNone'))}
                 </div>
 
                 <label className="flex items-center gap-2 cursor-pointer pt-1">
@@ -280,14 +280,14 @@ export const DeviceSecurityModal: React.FC<DeviceSecurityModalProps> = ({
                     className="rounded border-slate-700 bg-slate-950 text-amber-500 focus:ring-amber-500/40"
                   />
                   <span className="text-xs text-slate-300">
-                    Neuen Tool-Key generieren & ins Gerät übertragen
+                    {t('security.generateToolKeyLabel')}
                   </span>
                 </label>
               </div>
 
               {/* Sequence Counter */}
               <div className="flex items-center justify-between text-xs px-1 text-slate-400">
-                <span>Aktueller Sequenzzähler (Replay Protection):</span>
+                <span>{t('security.sequenceCounterLabel')}</span>
                 <span className="font-mono text-slate-200">
                   {device.security?.sequence_number ?? 1}
                 </span>
@@ -295,7 +295,7 @@ export const DeviceSecurityModal: React.FC<DeviceSecurityModalProps> = ({
             </div>
           ) : (
             <div className="p-4 bg-slate-950/20 rounded-xl border border-dashed border-slate-800 text-center text-xs text-slate-500">
-              Gerät arbeitet im unverschlüsselten KNX Plaintext-Modus (TP).
+              {t('security.plaintextNotice')}
             </div>
           )}
 
@@ -303,8 +303,7 @@ export const DeviceSecurityModal: React.FC<DeviceSecurityModalProps> = ({
           <div className="p-3 bg-sky-500/5 border border-sky-500/15 rounded-xl flex items-start gap-2.5 text-[11px] text-sky-400/90 leading-relaxed">
             <Info className="w-4 h-4 shrink-0 mt-0.5" />
             <span>
-              KNX Data Secure sichert Punkt-zu-Punkt-Kommunikation und Gruppenadressen ab.
-              Geräte ohne FDSK können nur unverschlüsselt betrieben werden.
+              {t('security.infoBanner')}
             </span>
           </div>
         </div>

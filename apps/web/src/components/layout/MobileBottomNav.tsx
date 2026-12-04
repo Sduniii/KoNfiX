@@ -47,7 +47,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     },
     {
       id: 'floorplan',
-      label: 'Hausplan',
+      label: t('workspaces.floorplan'),
       icon: <Home className="w-5 h-5 shrink-0" />,
       color: 'text-purple-400',
       activeBg: 'bg-purple-500/15 border-purple-500/30',
@@ -57,7 +57,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
 
   return (
     <nav
-      aria-label="Mobile Navigation"
+      aria-label={t('workspaces.mobileNavLabel')}
       className="md:hidden h-14 border-t border-slate-800 bg-slate-900/95 backdrop-blur px-2 flex items-center justify-around select-none z-30 shrink-0 pb-[env(safe-area-inset-bottom)]"
     >
       {tabs.map((tab) => {

@@ -83,9 +83,22 @@ export const SceneMixerModal: React.FC<SceneMixerModalProps> = ({
   roomName,
 }) => {
   const { t } = useTranslation()
-  const circuits: LightCircuit[] = block.parameters?.circuits || DEFAULT_CIRCUITS
+  const defaultCircuits: LightCircuit[] = [
+    { id: 'c1', name: t('scenes.circuitMainLight'), type: 'dimmer', color: '#f59e0b' },
+    { id: 'c2', name: t('scenes.circuitWallLights'), type: 'dimmer', color: '#ec4899' },
+    { id: 'c3', name: t('scenes.circuitLedStrip'), type: 'dimmer', color: '#8b5cf6' },
+    { id: 'c4', name: t('scenes.circuitDiningPendant'), type: 'dimmer', color: '#06b6d4' },
+  ]
+  const defaultScenes: SceneDefinition[] = [
+    { no: 1, name: t('scenes.presetNormal'), icon: '☀️', fade_time: 1.5, values: { c1: 90, c2: 70, c3: 80, c4: 85 } },
+    { no: 2, name: t('scenes.presetCooking'), icon: '🍳', fade_time: 1.5, values: { c1: 100, c2: 80, c3: 40, c4: 100 } },
+    { no: 3, name: t('scenes.presetTv'), icon: '🍿', fade_time: 2.0, values: { c1: 0, c2: 25, c3: 45, c4: 0 } },
+    { no: 4, name: t('scenes.presetNight'), icon: '🌙', fade_time: 2.5, values: { c1: 0, c2: 10, c3: 15, c4: 0 } },
+    { no: 5, name: t('scenes.presetAllOff'), icon: '🌑', fade_time: 1.0, values: { c1: 0, c2: 0, c3: 0, c4: 0 } },
+  ]
+  const circuits: LightCircuit[] = block.parameters?.circuits || defaultCircuits
   const [scenes, setScenes] = useState<SceneDefinition[]>(
-    block.parameters?.scenes || DEFAULT_SCENES
+    block.parameters?.scenes || defaultScenes
   )
   const [selectedSceneNo, setSelectedSceneNo] = useState<number>(
     block.state?.active_scene || 1
@@ -149,7 +162,7 @@ export const SceneMixerModal: React.FC<SceneMixerModalProps> = ({
         ...block.state,
         active_scene: selectedSceneNo,
         scene_name:
-          updatedScenes.find((s) => s.no === selectedSceneNo)?.name || `Szene ${selectedSceneNo}`,
+          updatedScenes.find((s) => s.no === selectedSceneNo)?.name || t('scenes.sceneNumberFallback', { num: selectedSceneNo }),
         fader_values: { ...faderValues },
       },
     }
@@ -160,7 +173,7 @@ export const SceneMixerModal: React.FC<SceneMixerModalProps> = ({
       onAction?.('scene', selectedSceneNo)
     }
 
-    setToastMessage(activate ? 'Gespeichert & auf Bus aktiviert!' : 'Stimmung gespeichert!')
+    setToastMessage(activate ? t('scenes.toastSavedAndActive') : t('scenes.toastSaved'))
     setTimeout(() => setToastMessage(null), 2500)
   }
 
@@ -168,7 +181,7 @@ export const SceneMixerModal: React.FC<SceneMixerModalProps> = ({
     const nextNo = scenes.length > 0 ? Math.max(...scenes.map((s) => s.no)) + 1 : 1
     const newScene: SceneDefinition = {
       no: nextNo,
-      name: `Stimmung ${nextNo}`,
+      name: t('scenes.newMoodDefault', { num: nextNo }),
       icon: '✨',
       fade_time: 1.5,
       values: { ...faderValues },
@@ -229,7 +242,7 @@ export const SceneMixerModal: React.FC<SceneMixerModalProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                {t('scenes.subtitle')} {roomName || 'Raum'} • {block.name}
+                {t('scenes.subtitle')} {roomName || t('common.room')} • {block.name}
               </p>
             </div>
           </div>
@@ -298,7 +311,7 @@ export const SceneMixerModal: React.FC<SceneMixerModalProps> = ({
           <div className="flex items-center gap-2">
             <button
               onClick={() => onAction?.('scene', selectedSceneNo)}
-              title="Aktuelle Stimmung live auf dem Bus abrufen (DPT 18.001)"
+              title={t('scenes.testBusTooltip')}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-950 transition-all"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
@@ -317,9 +330,9 @@ export const SceneMixerModal: React.FC<SceneMixerModalProps> = ({
               </span>
               <div>
                 <div className="text-sm font-bold text-white flex items-center gap-2">
-                  <span>{currentScene?.name || `Szene ${selectedSceneNo}`}</span>
+                  <span>{currentScene?.name || t('scenes.sceneNumberFallback', { num: selectedSceneNo })}</span>
                   <span className="text-[10px] text-purple-400 font-mono">
-                    KNX Szene #{selectedSceneNo}
+                    {t('scenes.knxSceneLabel', { num: selectedSceneNo })}
                   </span>
                 </div>
                 <div className="text-xs text-slate-400">

@@ -82,15 +82,15 @@ export const ThresholdBlockNodeComponent: React.FC<ThresholdBlockNodeProps> = ({
         {/* Value and Threshold Display */}
         <div className="grid grid-cols-3 gap-2 bg-slate-900/80 p-2.5 rounded-xl border border-slate-800 text-center">
           <div>
-            <div className="text-[10px] text-slate-400 uppercase font-semibold">Ist</div>
+            <div className="text-[10px] text-slate-400 uppercase font-semibold">{t('nodes.threshold.actualValueLabel')}</div>
             <div className="text-base font-bold text-sky-400 font-mono mt-0.5">{inVal.toFixed(1)}</div>
           </div>
           <div>
-            <div className="text-[10px] text-slate-400 uppercase font-semibold">ON &ge;</div>
+            <div className="text-[10px] text-slate-400 uppercase font-semibold">{t('nodes.threshold.onAboveLabel')}</div>
             <div className="text-sm font-bold text-emerald-400 font-mono mt-1">&ge; {threshOn}</div>
           </div>
           <div>
-            <div className="text-[10px] text-slate-400 uppercase font-semibold">OFF &le;</div>
+            <div className="text-[10px] text-slate-400 uppercase font-semibold">{t('nodes.threshold.offBelowLabel')}</div>
             <div className="text-sm font-bold text-rose-400 font-mono mt-1">&le; {threshOff}</div>
           </div>
         </div>

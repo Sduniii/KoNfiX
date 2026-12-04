@@ -103,14 +103,18 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="font-bold text-xs text-slate-100 tracking-wide">KoNfiX</span>
               <span
                 className="text-[9px] font-mono tracking-wider bg-sky-500/10 text-sky-400 border border-sky-500/20 px-1.5 py-0.2 rounded font-semibold"
-                title={`KoNfiX Backend Version ${appVersion || t('common.loading')}`}
+                title={t('header.versionTooltip', { version: appVersion || t('common.loading') })}
               >
                 {appVersion ? `v${appVersion}` : 'v...'}
               </span>
             </div>
             <div
               className="text-[11px] text-slate-400 font-medium truncate max-w-[130px] sm:max-w-[240px] flex items-center gap-1 mt-0.5"
-              title={`${project?.name || t('sidebar.project')} (${gaCount} GAs, ${deviceCount} ${t('common.devices')})`}
+              title={t('header.projectSummaryTooltip', {
+                name: project?.name || t('sidebar.project'),
+                gaCount,
+                deviceCount,
+              })}
             >
               <span className="text-slate-300 font-semibold truncate">{project?.name || t('sidebar.project')}</span>
               <span className="hidden sm:inline text-slate-600">•</span>
@@ -463,10 +467,10 @@ export const Header: React.FC<HeaderProps> = ({
                   ? 'bg-purple-600 text-white shadow-md shadow-purple-900/40'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
               }`}
-              title="Gebäude-Grundriss & Live-Haussteuerung"
+              title={t('workspaces.floorplanDesc')}
             >
               <Home className="w-3.5 h-3.5 text-purple-300 shrink-0" />
-              <span className="hidden xl:inline">Hausplan</span>
+              <span className="hidden xl:inline">{t('workspaces.floorplan')}</span>
             </button>
           </div>
         </div>
@@ -488,7 +492,7 @@ export const Header: React.FC<HeaderProps> = ({
                     ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
                     : 'bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-slate-100 border-slate-700/80'
                 }`}
-                title="Bausteine & Räume Leiste öffnen/schließen"
+                title={t('header.toggleLeftSidebarTooltip')}
               >
                 <PanelLeft className="w-4 h-4 shrink-0" />
               </button>
@@ -502,7 +506,7 @@ export const Header: React.FC<HeaderProps> = ({
                     ? 'bg-sky-600 text-white border-sky-500 shadow-sm'
                     : 'bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-slate-100 border-slate-700/80'
                 }`}
-                title="Inspektor & Auto-GAs öffnen/schließen"
+                title={t('header.toggleRightSidebarTooltip')}
               >
                 <SlidersHorizontal className="w-4 h-4 shrink-0" />
               </button>
@@ -536,9 +540,12 @@ export const Header: React.FC<HeaderProps> = ({
               ? 'bg-emerald-950/40 hover:bg-emerald-900/40 border-emerald-500/40 text-emerald-300 shadow-sm'
               : 'bg-slate-800/80 hover:bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200'
           }`}
-          title={`KNX-Gateway: ${
-            gatewayStatus?.connected ? gatewayStatus.gateway_ip : t('header.disconnected')
-          }\nRust Core Daemon: ${isWsConnected ? 'Online (Port 8080)' : 'Offline'}\nKlicken für Verbindungsmanager`}
+          title={t('header.gatewayDaemonTooltip', {
+            gateway: gatewayStatus?.connected
+              ? gatewayStatus.gateway_ip || t('header.connected')
+              : t('header.disconnected'),
+            daemon: isWsConnected ? t('header.daemonOnline') : t('header.daemonOffline'),
+          })}
         >
           <div className="flex items-center gap-1.5 shrink-0">
             <div
@@ -619,10 +626,10 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={onOpenStorageSettingsModal}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-slate-100 border border-slate-700/80 hover:border-slate-600 transition-all whitespace-nowrap shrink-0 cursor-pointer group"
-            title="Einstellungen (Katalog-URL, Datenverzeichnis, Signaturschlüssel, MCP)"
+            title={t('header.settingsTooltip')}
           >
             <Settings className="w-3.5 h-3.5 text-slate-400 group-hover:text-sky-300 group-hover:rotate-45 transition-transform duration-300 shrink-0" />
-            <span className="hidden xl:inline text-[11px] font-medium text-slate-300">Einstellungen</span>
+            <span className="hidden xl:inline text-[11px] font-medium text-slate-300">{t('header.settingsBtn')}</span>
           </button>
         )}
       </div>

@@ -90,7 +90,7 @@ export const ExportKnxprojModal: React.FC<ExportKnxprojModalProps> = ({
         onClose()
       }, 1500)
     } catch (err: any) {
-      setError(err?.message || 'Export fehlgeschlagen')
+      setError(err?.message || t('export.errExportFailed'))
     } finally {
       setIsExporting(false)
     }
@@ -161,8 +161,7 @@ export const ExportKnxprojModal: React.FC<ExportKnxprojModalProps> = ({
               <div className="flex items-center gap-2 px-3 py-2 bg-emerald-950/30 border border-emerald-500/30 rounded-lg text-xs text-emerald-300">
                 <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-400" />
                 <span>
-                  <strong>{secureDeviceCount} Geräte mit KNX Data Secure:</strong> Tool-Keys &
-                  FDSK-Zertifikate werden im Export automatisch hinterlegt.
+                  {t('export.secureDevicesNotice', { count: secureDeviceCount })}
                 </span>
               </div>
             )}
@@ -173,22 +172,22 @@ export const ExportKnxprojModal: React.FC<ExportKnxprojModalProps> = ({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Key className="w-4 h-4 text-amber-400" />
-                <span className="text-xs font-semibold text-slate-200">ETS-Projektsignatur</span>
+                <span className="text-xs font-semibold text-slate-200">{t('export.etsSignatureTitle')}</span>
               </div>
               {customKey.trim() ? (
                 <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/20 text-emerald-300 font-medium flex items-center gap-1 border border-emerald-500/30">
                   <ShieldCheck className="w-3 h-3 text-emerald-400" />
-                  Signierschlüssel bereit
+                  {t('export.keyReadyBadge')}
                 </span>
               ) : configuredKey && !useCustomKey ? (
                 <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/20 text-emerald-300 font-medium flex items-center gap-1 border border-emerald-500/30">
                   <ShieldCheck className="w-3 h-3 text-emerald-400" />
-                  Signierschlüssel aktiv
+                  {t('export.keyActiveBadge')}
                 </span>
               ) : (
                 <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-500/20 text-amber-300 font-medium flex items-center gap-1 border border-amber-500/30">
                   <AlertTriangle className="w-3 h-3 text-amber-400" />
-                  Kein Signierschlüssel
+                  {t('export.noKeyBadge')}
                 </span>
               )}
             </div>
@@ -198,12 +197,12 @@ export const ExportKnxprojModal: React.FC<ExportKnxprojModalProps> = ({
               <div className="flex items-start gap-2.5 p-3 bg-amber-950/40 border border-amber-500/40 rounded-lg text-amber-200 text-xs">
                 <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
                 <div className="space-y-1">
-                  <div className="font-semibold text-amber-300">Wichtiger Hinweis zum ETS-Import:</div>
+                  <div className="font-semibold text-amber-300">{t('export.importantEtsHintTitle')}</div>
                   <p className="text-[11px] text-amber-200/90 leading-relaxed">
-                    Es ist kein Signierschlüssel hinterlegt. Ohne diesen Schlüssel wird die Datei <strong>unsigniert</strong> exportiert und kann von der ETS nicht geöffnet werden (Fehler: <em>„Projekt Datei hat keine gültige Signatur“</em>).
+                    {t('export.importantEtsHintDesc')}
                   </p>
                   <p className="text-[11px] text-amber-300 font-medium">
-                    👉 Bitte trage deinen Signierschlüssel unten ein oder speichere ihn dauerhaft in den Systemeinstellungen.
+                    👉 {t('export.importantEtsHintAction')}
                   </p>
                 </div>
               </div>
@@ -212,21 +211,21 @@ export const ExportKnxprojModal: React.FC<ExportKnxprojModalProps> = ({
             {configuredKey && !useCustomKey ? (
               <div className="flex items-center justify-between p-2.5 bg-slate-900/60 rounded-lg border border-slate-800 text-xs">
                 <span className="text-slate-300 font-mono text-[11px] truncate max-w-[260px]">
-                  Schlüssel aus Einstellungen aktiv ({configuredKey.length > 20 ? configuredKey.slice(0, 16) + '...' : configuredKey})
+                  {t('export.keyFromSettingsActive', { key: configuredKey.length > 20 ? configuredKey.slice(0, 16) + '...' : configuredKey })}
                 </span>
                 <button
                   type="button"
                   onClick={() => setUseCustomKey(true)}
                   className="text-xs text-sky-400 hover:text-sky-300 font-semibold"
                 >
-                  Anderen Schlüssel nutzen
+                  {t('export.useOtherKeyBtn')}
                 </button>
               </div>
             ) : (
               <div className="space-y-2.5 pt-1">
                 <div className="flex items-center justify-between">
                   <label className="text-[11px] font-medium text-slate-300">
-                    {configuredKey ? 'Anderen Signierschlüssel eingeben:' : 'Signierschlüssel für ETS-Import eingeben:'}
+                    {configuredKey ? t('export.enterOtherKeyLabel') : t('export.enterKeyForImportLabel')}
                   </label>
                   {configuredKey && (
                     <button
@@ -237,7 +236,7 @@ export const ExportKnxprojModal: React.FC<ExportKnxprojModalProps> = ({
                       }}
                       className="text-[11px] text-slate-400 hover:text-slate-200"
                     >
-                      Zurück zu Standard
+                      {t('export.backToDefaultBtn')}
                     </button>
                   )}
                 </div>
@@ -245,7 +244,7 @@ export const ExportKnxprojModal: React.FC<ExportKnxprojModalProps> = ({
                 <div className="relative">
                   <textarea
                     rows={4}
-                    placeholder="RSA Private Key (PEM / Base64 einfügen)..."
+                    placeholder={t('export.keyTextareaPlaceholder')}
                     value={customKey}
                     onChange={(e) => {
                       setCustomKey(e.target.value)
@@ -261,7 +260,7 @@ export const ExportKnxprojModal: React.FC<ExportKnxprojModalProps> = ({
                     type="button"
                     onClick={() => setShowKeyField(!showKeyField)}
                     className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-200"
-                    title={showKeyField ? 'Schlüssel verbergen' : 'Schlüssel im Klartext anzeigen'}
+                    title={showKeyField ? t('export.hideKey') : t('export.showKey')}
                   >
                     {showKeyField ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                   </button>
@@ -276,7 +275,7 @@ export const ExportKnxprojModal: React.FC<ExportKnxprojModalProps> = ({
                       className="rounded border-slate-700 bg-slate-800 text-amber-500 focus:ring-amber-500 cursor-pointer"
                     />
                     <span className="text-[11px] text-slate-300">
-                      Diesen Schlüssel dauerhaft in den KoNfiX-Einstellungen speichern
+                      {t('export.saveKeyPermanentlyLabel')}
                     </span>
                   </label>
                 )}
@@ -307,8 +306,7 @@ export const ExportKnxprojModal: React.FC<ExportKnxprojModalProps> = ({
                   <span>{t('export.passwordProtection')}</span>
                 </label>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Verschlüsselt das Projekt nach dem offiziellen ETS6-Standard (PBKDF2-HMAC-SHA256 &
-                  AES-256).
+                  {t('export.ets6CryptoDesc')}
                 </p>
               </div>
             </div>
@@ -316,7 +314,7 @@ export const ExportKnxprojModal: React.FC<ExportKnxprojModalProps> = ({
             {usePassword && (
               <div className="pt-2">
                 <label className="block text-[11px] font-medium text-slate-300 mb-1">
-                  Projektpasswort:
+                  {t('export.passwordLabel')}:
                 </label>
                 <input
                   type="password"
@@ -330,8 +328,7 @@ export const ExportKnxprojModal: React.FC<ExportKnxprojModalProps> = ({
 
             {!usePassword && (
               <p className="text-[11px] text-slate-400 italic bg-slate-900/60 px-3 py-2 rounded-lg border border-slate-800/80">
-                💡 Ohne Passwort kann die Datei direkt per Doppelklick in jede ETS 5 oder ETS 6 ohne
-                Passworteingabe importiert werden.
+                💡 {t('export.noPasswordHint')}
               </p>
             )}
           </div>
@@ -396,7 +393,7 @@ export const ExportKnxprojModal: React.FC<ExportKnxprojModalProps> = ({
             ) : (
               <>
                 <AlertTriangle className="w-4 h-4" />
-                <span>Unsigniert exportieren (Warnung)</span>
+                <span>{t('export.unsignedWarning')}</span>
               </>
             )}
           </button>

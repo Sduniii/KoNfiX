@@ -837,8 +837,13 @@ async function run() {
         })()
 
         const panPromise = (async () => {
-          await dragMouseSmooth(page, paneBox.x, paneBox.y, paneBox.x + 120, paneBox.y + 40, 20, 16)
-          await dragMouseSmooth(page, paneBox.x + 120, paneBox.y + 40, paneBox.x, paneBox.y, 20, 16)
+          await page.keyboard.down('Space')
+          try {
+            await dragMouseSmooth(page, paneBox.x, paneBox.y, paneBox.x + 120, paneBox.y + 40, 20, 16)
+            await dragMouseSmooth(page, paneBox.x + 120, paneBox.y + 40, paneBox.x, paneBox.y, 20, 16)
+          } finally {
+            await page.keyboard.up('Space')
+          }
         })()
 
         await Promise.all([burstPromise, panPromise])

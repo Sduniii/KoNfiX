@@ -160,7 +160,12 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
       id: crypto.randomUUID(),
       floor_id: activeFloor?.id || '',
       room_id: floorRooms[0]?.id || null,
-      title: type === 'Light' ? 'Neue Deckenleuchte' : type === 'Blind' ? 'Neues Rollo' : 'Neues Thermostat',
+      title:
+        type === 'Light'
+          ? t('floorplan.newLightDefault')
+          : type === 'Blind'
+          ? t('floorplan.newBlindDefault')
+          : t('floorplan.newClimateDefault'),
       widget_type: type,
       x: 5, // 5m Default-Position
       y: 5,
@@ -184,7 +189,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
         <div className="flex items-center gap-2 overflow-x-auto py-1 scrollbar-none">
           <div className="flex items-center gap-1.5 mr-2 text-slate-400 text-xs font-semibold">
             <Building className="w-4 h-4 text-emerald-400" />
-            <span className="hidden sm:inline">Etage:</span>
+            <span className="hidden sm:inline">{t('floorplan.floorLabel')}</span>
           </div>
 
           {floors.map((fl) => {
@@ -208,7 +213,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
           })}
 
           {floors.length === 0 && (
-            <span className="text-xs text-slate-400 italic">Keine Etagen im Projekt definiert</span>
+            <span className="text-xs text-slate-400 italic">{t('floorplan.noFloorsDefined')}</span>
           )}
         </div>
 
@@ -222,10 +227,10 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                   ? 'bg-sky-600 text-white shadow-md shadow-sky-950/60'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
               }`}
-              title="Interaktive Live-Bedienung: Lampen schalten, Rollos steuern"
+              title={t('floorplan.viewLiveTooltip')}
             >
               <Eye className="w-3.5 h-3.5" />
-              <span>Live-Bedienung</span>
+              <span>{t('floorplan.viewLiveLabel')}</span>
             </button>
 
             <button
@@ -238,10 +243,10 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                   ? 'bg-amber-600 text-white shadow-md shadow-amber-950/60'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
               }`}
-              title="CAD-Konstruktion: Wände, Türen und Fenster zeichnen"
+              title={t('floorplan.viewCadTooltip')}
             >
               <Edit3 className="w-3.5 h-3.5" />
-              <span>CAD-Editor</span>
+              <span>{t('floorplan.viewCadLabel')}</span>
             </button>
 
             <button
@@ -251,10 +256,10 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                   ? 'bg-purple-600 text-white shadow-md shadow-purple-950/60'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
               }`}
-              title="Raum-Grid: Schnelle Kachel-Übersicht wie in Loxone"
+              title={t('floorplan.viewGridTooltip')}
             >
               <Grid3X3 className="w-3.5 h-3.5" />
-              <span>Raum-Grid</span>
+              <span>{t('floorplan.viewGridLabel')}</span>
             </button>
           </div>
         </div>
@@ -268,7 +273,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
         {viewMode === 'cad' && (
           <div className="w-56 bg-slate-900/95 border-r border-slate-800 p-3 flex flex-col gap-3 shrink-0 z-10 shadow-lg backdrop-blur">
             <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-1">
-              CAD-Konstruktion
+              {t('floorplan.cadConstructionTitle')}
             </div>
 
             <div className="space-y-1">
@@ -281,7 +286,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                 }`}
               >
                 <Sliders className="w-4 h-4 text-sky-400" />
-                <span>Auswählen / Bewegen</span>
+                <span>{t('floorplan.toolSelect')}</span>
               </button>
 
               <button
@@ -293,7 +298,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                 }`}
               >
                 <div className="w-3.5 h-3.5 rounded-sm bg-slate-400 border border-slate-300 shrink-0" />
-                <span>Außenwand (24cm)</span>
+                <span>{t('floorplan.toolWallOuter')}</span>
               </button>
 
               <button
@@ -305,7 +310,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                 }`}
               >
                 <div className="w-3.5 h-1.5 rounded-sm bg-slate-400 shrink-0" />
-                <span>Innenwand (12cm)</span>
+                <span>{t('floorplan.toolWallInner')}</span>
               </button>
 
               <button
@@ -317,7 +322,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                 }`}
               >
                 <span className="font-mono text-xs">🚪</span>
-                <span>Tür einsetzen</span>
+                <span>{t('floorplan.toolDoor')}</span>
               </button>
 
               <button
@@ -329,7 +334,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                 }`}
               >
                 <span className="font-mono text-xs">🪟</span>
-                <span>Fenster einsetzen</span>
+                <span>{t('floorplan.toolWindow')}</span>
               </button>
             </div>
 
@@ -337,7 +342,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
 
             {/* KNX-Widgets hinzufügen */}
             <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-1">
-              KNX-Elemente
+              {t('floorplan.knxElementsTitle')}
             </div>
             <div className="space-y-1">
               <button
@@ -345,21 +350,21 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-amber-300 transition-colors cursor-pointer"
               >
                 <Lightbulb className="w-3.5 h-3.5 text-amber-400" />
-                <span>+ Lampe platzieren</span>
+                <span>{t('floorplan.addLightBtn')}</span>
               </button>
               <button
                 onClick={() => handleAddNewWidget('Blind')}
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-sky-300 transition-colors cursor-pointer"
               >
                 <ArrowUpDown className="w-3.5 h-3.5 text-sky-400" />
-                <span>+ Jalousie platzieren</span>
+                <span>{t('floorplan.addBlindBtn')}</span>
               </button>
               <button
                 onClick={() => handleAddNewWidget('Climate')}
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-orange-300 transition-colors cursor-pointer"
               >
                 <Thermometer className="w-3.5 h-3.5 text-orange-400" />
-                <span>+ Thermostat platzieren</span>
+                <span>{t('floorplan.addClimateBtn')}</span>
               </button>
             </div>
 
@@ -367,11 +372,11 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
 
             {/* Bauplan-Vorlage Upload (Trace-Overlay) */}
             <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-1">
-              Bauplan-Schablone
+              {t('floorplan.blueprintTemplateTitle')}
             </div>
             <label className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800 border border-dashed border-slate-700 cursor-pointer transition-colors">
               <Upload className="w-3.5 h-3.5 text-slate-400" />
-              <span>{currentFloorPlan.background_image ? 'Plan ersetzen' : 'Planbild hochladen'}</span>
+              <span>{currentFloorPlan.background_image ? t('floorplan.replaceBlueprintBtn') : t('floorplan.uploadBlueprintBtn')}</span>
               <input
                 type="file"
                 accept="image/*,.svg"
@@ -383,7 +388,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
             {currentFloorPlan.background_image && (
               <div className="space-y-1 pt-1">
                 <div className="flex items-center justify-between text-[10px] text-slate-400">
-                  <span>Transparenz:</span>
+                  <span>{t('floorplan.opacityLabel')}</span>
                   <span className="font-mono">
                     {Math.round((currentFloorPlan.background_opacity || 0.4) * 100)}%
                   </span>
@@ -455,10 +460,10 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                 <div>
                   <h2 className="text-lg font-bold text-slate-100 flex items-center gap-2">
                     <Grid3X3 className="w-5 h-5 text-purple-400" />
-                    <span>Raum-Übersicht: {activeFloor?.name || 'Etage'}</span>
+                    <span>{t('floorplan.roomOverviewTitle', { floorName: activeFloor?.name || t('floorplan.floorLabel').replace(':', '') })}</span>
                   </h2>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Automatische Kacheldarstellung aller KNX-Funktionen dieser Etage
+                    {t('floorplan.roomOverviewSubtitle')}
                   </p>
                 </div>
               </div>
@@ -466,7 +471,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
               {floorRooms.length === 0 ? (
                 <div className="p-8 text-center rounded-2xl border border-dashed border-slate-800 bg-slate-900/40">
                   <p className="text-sm text-slate-400">
-                    Keine Räume für diese Etage definiert. Lege Räume im Gebäude-Baum an!
+                    {t('floorplan.noRoomsOnFloor')}
                   </p>
                 </div>
               ) : (
@@ -485,13 +490,13 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                           <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
                             <span className="font-bold text-sm text-slate-200">{room.name}</span>
                             <span className="text-[10px] font-mono text-purple-400 bg-purple-950/80 px-2 py-0.5 rounded border border-purple-800/60">
-                              {roomWidgets.length} Geräte
+                              {t('floorplan.devicesCountBadge', { count: roomWidgets.length })}
                             </span>
                           </div>
 
                           {roomWidgets.length === 0 ? (
                             <p className="text-xs text-slate-400 italic py-4 text-center">
-                              Keine Geräte verknüpft
+                              {t('floorplan.noDevicesLinked')}
                             </p>
                           ) : (
                             <div className="space-y-2">
@@ -519,7 +524,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                                       onClick={() => handleTriggerGa(w.ga_switch!, 1, '1.001')}
                                       className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 border border-amber-500/40 transition-colors cursor-pointer"
                                     >
-                                      Schalten
+                                      {t('floorplan.switchActionBtn')}
                                     </button>
                                   )}
                                   {w.widget_type === 'Blind' && w.ga_switch && (
@@ -527,7 +532,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                                       onClick={() => handleTriggerGa(w.ga_switch!, 1, '1.008')}
                                       className="px-2 py-1 rounded-lg text-xs font-semibold bg-sky-500/20 text-sky-300 hover:bg-sky-500/30 border border-sky-500/40 transition-colors cursor-pointer"
                                     >
-                                      Auf / Ab
+                                      {t('floorplan.blindUpDownBtn')}
                                     </button>
                                   )}
                                 </div>
@@ -542,7 +547,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                               id: crypto.randomUUID(),
                               floor_id: activeFloor?.id || '',
                               room_id: room.id,
-                              title: `${room.name} Licht`,
+                              title: t('floorplan.roomLightDefaultName', { roomName: room.name }),
                               widget_type: 'Light',
                               x: 5,
                               y: 5,
@@ -557,7 +562,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                           className="mt-4 w-full py-1.5 text-xs text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg border border-dashed border-slate-700/60 transition-colors flex items-center justify-center gap-1 cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
-                          <span>Gerät zu Raum hinzufügen</span>
+                          <span>{t('floorplan.addDeviceToRoomBtn')}</span>
                         </button>
                       </div>
                     )
@@ -578,7 +583,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h3 className="font-bold text-sm text-slate-100 flex items-center gap-2">
                 <Sliders className="w-4 h-4 text-sky-400" />
-                <span>KNX-Widget konfigurieren</span>
+                <span>{t('floorplan.configureWidgetTitle')}</span>
               </h3>
               <button
                 onClick={() => setIsWidgetModalOpen(false)}
@@ -591,7 +596,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
             <div className="space-y-3">
               <div>
                 <label className="text-xs font-semibold text-slate-300 block mb-1">
-                  Bezeichnung
+                  {t('floorplan.fieldLabel')}
                 </label>
                 <input
                   type="text"
@@ -605,7 +610,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
 
               <div>
                 <label className="text-xs font-semibold text-slate-300 block mb-1">
-                  Typ
+                  {t('floorplan.fieldType')}
                 </label>
                 <select
                   value={editingWidget.widget_type}
@@ -617,15 +622,15 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                   }
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
                 >
-                  <option value="Light">Licht / Schalten (DPT 1.001)</option>
-                  <option value="Blind">Jalousie / Rollo (DPT 1.008 / 5.001)</option>
-                  <option value="Climate">Raumthermostat / Temperatur (DPT 9.001)</option>
+                  <option value="Light">{t('floorplan.typeLightOpt')}</option>
+                  <option value="Blind">{t('floorplan.typeBlindOpt')}</option>
+                  <option value="Climate">{t('floorplan.typeClimateOpt')}</option>
                 </select>
               </div>
 
               <div>
                 <label className="text-xs font-semibold text-slate-300 block mb-1">
-                  Zugeordneter Raum
+                  {t('floorplan.fieldRoom')}
                 </label>
                 <select
                   value={editingWidget.room_id || ''}
@@ -634,7 +639,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                   }
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
                 >
-                  <option value="">Keiner (Allgemein)</option>
+                  <option value="">{t('floorplan.roomNoneOpt')}</option>
                   {floorRooms.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.name}
@@ -645,7 +650,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
 
               <div>
                 <label className="text-xs font-semibold text-slate-300 block mb-1">
-                  Schalt- / Steuer-Gruppenadresse
+                  {t('floorplan.fieldSwitchGa')}
                 </label>
                 <select
                   value={editingWidget.ga_switch || ''}
@@ -654,7 +659,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                   }
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
                 >
-                  <option value="">Keine GA zugewiesen</option>
+                  <option value="">{t('floorplan.noGaAssignedOpt')}</option>
                   {(project.group_addresses || []).map((ga) => (
                     <option key={ga.id} value={ga.address}>
                       {ga.address} – {ga.name} ({ga.dpt})
@@ -665,7 +670,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
 
               <div>
                 <label className="text-xs font-semibold text-slate-300 block mb-1">
-                  Status- / Rückmelde-Gruppenadresse
+                  {t('floorplan.fieldStateGa')}
                 </label>
                 <select
                   value={editingWidget.ga_state || ''}
@@ -674,7 +679,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                   }
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
                 >
-                  <option value="">Gleiche wie Schalt-GA oder keine</option>
+                  <option value="">{t('floorplan.sameAsSwitchGaOpt')}</option>
                   {(project.group_addresses || []).map((ga) => (
                     <option key={ga.id} value={ga.address}>
                       {ga.address} – {ga.name} ({ga.dpt})
@@ -699,7 +704,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-400 hover:bg-rose-500/10 transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Löschen</span>
+                <span>{t('common.delete')}</span>
               </button>
 
               <div className="flex items-center gap-2">
@@ -707,7 +712,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                   onClick={() => setIsWidgetModalOpen(false)}
                   className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:bg-slate-800 transition-colors"
                 >
-                  Abbrechen
+                  {t('common.cancel')}
                 </button>
                 <button
                   onClick={() => {
@@ -722,7 +727,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                   }}
                   className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow-md shadow-sky-950 transition-colors"
                 >
-                  Speichern
+                  {t('common.save')}
                 </button>
               </div>
             </div>

@@ -1,6 +1,7 @@
 import React from 'react'
 import { Handle, Position } from '@xyflow/react'
 import { Cpu } from 'lucide-react'
+import { useTranslation } from '../../../i18n'
 
 interface ActuatorNodeProps {
   data: {
@@ -14,6 +15,7 @@ interface ActuatorNodeProps {
 }
 
 export const ActuatorNodeComponent: React.FC<ActuatorNodeProps> = ({ data }) => {
+  const { t } = useTranslation()
   const { deviceAddress, channelCode, name, deviceName, channelType, gaAddress } = data
 
   return (
@@ -21,7 +23,7 @@ export const ActuatorNodeComponent: React.FC<ActuatorNodeProps> = ({ data }) => 
       <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800">
         <div className="flex items-center gap-1.5">
           <Cpu className="w-4 h-4 text-emerald-400" />
-          <span className="text-xs font-semibold text-slate-200">Aktor-Kanal</span>
+          <span className="text-xs font-semibold text-slate-200">{t('nodes.actuator.channelTitle')}</span>
         </div>
         <span className="text-[10px] font-mono bg-emerald-950/80 border border-emerald-800/40 text-emerald-300 px-1.5 py-0.5 rounded">
           {deviceAddress}
@@ -34,7 +36,7 @@ export const ActuatorNodeComponent: React.FC<ActuatorNodeProps> = ({ data }) => 
       </div>
 
       <div className="py-1 px-2 rounded bg-emerald-950/40 border border-emerald-800/30 text-[10px] font-mono text-emerald-400 flex items-center justify-between">
-        <span>Typ:</span>
+        <span>{t('common.type')}:</span>
         <span className="font-semibold">{channelType}</span>
       </div>
 
@@ -46,12 +48,12 @@ export const ActuatorNodeComponent: React.FC<ActuatorNodeProps> = ({ data }) => 
             id="in"
             className="!w-2.5 !h-2.5 !bg-emerald-400 !border-2 !border-slate-900 !-left-4"
           />
-          <span>KNX Last (Eingang)</span>
+          <span>{t('nodes.actuator.loadInput')}</span>
         </div>
         {gaAddress && (
           <span
             className="text-[9px] font-mono text-emerald-400 bg-emerald-950/80 px-1 py-0.5 rounded border border-emerald-800/40"
-            title={`Verknüpfte KNX Gruppenadresse: ${gaAddress}`}
+            title={t('nodes.actuator.linkedGaPrefix', { ga: gaAddress })}
           >
             {gaAddress}
           </span>

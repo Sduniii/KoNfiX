@@ -187,7 +187,7 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
       setImportStatus(res.message)
       setTimeout(() => setImportStatus(null), 3500)
     } catch (err: any) {
-      setImportStatus(`Fehler: ${err.message}`)
+      setImportStatus(`${t('common.error')}: ${err.message}`)
       setTimeout(() => setImportStatus(null), 4000)
     }
   }
@@ -301,8 +301,8 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
             }`}
             title={
               isRecording
-                ? 'Aufnahme aktiv: Telegramme werden im Ringspeicher für CSV/XML-Export aufgezeichnet (Klicken zum Pausieren)'
-                : 'Aufnahme inaktiv: Telegramme werden nur live angezeigt, aber nicht exportiert (Klicken zum Starten)'
+                ? t('monitor.recActiveTooltip')
+                : t('monitor.recInactiveTooltip')
             }
           >
             <Circle
@@ -342,7 +342,7 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
             </div>
           ) : (
             <div className="text-[10px] text-slate-500 font-mono whitespace-nowrap shrink-0">
-              <span className="whitespace-nowrap">Simulator</span>
+              <span className="whitespace-nowrap">{t('monitor.simulatorMode')}</span>
             </div>
           )}
 
@@ -363,10 +363,10 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
                   ? 'bg-emerald-600 text-white font-medium'
                   : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
               }`}
-              title="Bus-Statistik & Analyse öffnen"
+              title={t('monitor.statsTooltip')}
             >
               <BarChart3 className="w-3 h-3" />
-              <span className="text-[10px] hidden sm:inline">Statistik</span>
+              <span className="text-[10px] hidden sm:inline">{t('monitor.statsBtn')}</span>
             </button>
 
             {/* Filter Matrix toggle */}
@@ -377,10 +377,10 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
                   ? 'bg-indigo-600 text-white font-medium'
                   : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
               }`}
-              title="Filtermatrix öffnen"
+              title={t('monitor.filterTooltip')}
             >
               <Filter className="w-3 h-3" />
-              <span className="text-[10px] hidden sm:inline">Filter</span>
+              <span className="text-[10px] hidden sm:inline">{t('monitor.filterBtn')}</span>
             </button>
 
             {/* Sender toggle button */}
@@ -414,7 +414,7 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
               <button
                 onClick={() => setShowExportMenu(!showExportMenu)}
                 className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors flex items-center gap-1"
-                title="Telegramme exportieren"
+                title={t('monitor.exportTooltip')}
               >
                 <Download className="w-3 h-3" />
               </button>
@@ -427,7 +427,7 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
                     onClick={() => setShowExportMenu(false)}
                     className="block px-3 py-1.5 hover:bg-slate-700 text-slate-200"
                   >
-                    ETS CSV exportieren
+                    {t('monitor.exportCsv')}
                   </a>
                   <a
                     href={getBusExportUrl('xml')}
@@ -435,7 +435,7 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
                     onClick={() => setShowExportMenu(false)}
                     className="block px-3 py-1.5 hover:bg-slate-700 text-slate-200"
                   >
-                    ETS XML exportieren
+                    {t('monitor.exportXml')}
                   </a>
                 </div>
               )}
@@ -444,7 +444,7 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
             {/* Import Log */}
             <label
               className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white cursor-pointer transition-colors"
-              title="ETS-Logdatei (CSV/XML) importieren"
+              title={t('monitor.importTooltip')}
             >
               <Upload className="w-3 h-3" />
               <input type="file" accept=".csv,.xml,.txt" onChange={handleImportFile} className="hidden" />
@@ -517,9 +517,9 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
             className="bg-slate-900 border border-slate-700 rounded px-2 py-0.5 text-xs text-slate-300 focus:outline-none focus:border-indigo-500"
           >
             <option value="ALL">{t('monitor.allDpts')}</option>
-            <option value="1.">DPT 1.* (1 Bit / Schalten)</option>
-            <option value="5.">DPT 5.* (1 Byte / Prozent)</option>
-            <option value="9.">DPT 9.* (2 Byte / Temperatur/Sensor)</option>
+            <option value="1.">{t('monitor.dpt1Filter')}</option>
+            <option value="5.">{t('monitor.dpt5Filter')}</option>
+            <option value="9.">{t('monitor.dpt9Filter')}</option>
           </select>
 
           {(sourceFilter || destFilter || typeFilter !== 'ALL' || dptFilter !== 'ALL') && (
@@ -616,14 +616,14 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
         <div className="px-4 py-2 bg-slate-950/90 border-b border-slate-800 flex items-center gap-3 flex-wrap text-xs">
           <div className="flex items-center gap-1 text-slate-400">
             <Sliders className="w-3.5 h-3.5 text-sky-400" />
-            <span className="font-semibold text-slate-200">Befehl senden:</span>
+            <span className="font-semibold text-slate-200">{t('monitor.sendCommandLabel')}</span>
           </div>
 
           {/* GA Input / Dropdown */}
           <div className="flex items-center gap-1.5">
             <input
               type="text"
-              placeholder="GA z.B. 1/0/0"
+              placeholder={t('monitor.gaExamplePlaceholder')}
               value={sendGa}
               onChange={(e) => handleSelectGa(e.target.value)}
               list="ga-suggestions"
@@ -644,12 +644,12 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
             onChange={(e) => setSendDpt(e.target.value)}
             className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-sky-500"
           >
-            <option value="1.001">DPT 1.001 (Schalten Ein/Aus)</option>
-            <option value="1.008">DPT 1.008 (Auf/Ab Jalousie)</option>
-            <option value="1.010">DPT 1.010 (Stop/Schritt)</option>
-            <option value="5.001">DPT 5.001 (Prozent 0-100%)</option>
-            <option value="9.001">DPT 9.001 (Temperatur °C)</option>
-            <option value="7.001">DPT 7.001 (2-Byte Unsigned)</option>
+            <option value="1.001">{t('monitor.dpt1001Option')}</option>
+            <option value="1.008">{t('monitor.dpt1008Option')}</option>
+            <option value="1.010">{t('monitor.dpt1010Option')}</option>
+            <option value="5.001">{t('monitor.dpt5001Option')}</option>
+            <option value="9.001">{t('monitor.dpt9001Option')}</option>
+            <option value="7.001">{t('monitor.dpt7001Option')}</option>
           </select>
 
           {/* Interactive Value Inputs */}
@@ -662,7 +662,7 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
                   sendValBool ? 'bg-emerald-600 text-white font-semibold' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Ein (1)
+                {t('monitor.onVal1')}
               </button>
               <button
                 type="button"
@@ -671,7 +671,7 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
                   !sendValBool ? 'bg-rose-600 text-white font-semibold' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Aus (0)
+                {t('monitor.offVal0')}
               </button>
             </div>
           )}
@@ -684,7 +684,7 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
                 disabled={sending}
                 className="px-2 py-0.5 rounded text-xs bg-sky-700 hover:bg-sky-600 text-white font-semibold"
               >
-                Auf (0)
+                {t('monitor.upVal0')}
               </button>
               <button
                 type="button"
@@ -692,7 +692,7 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
                 disabled={sending}
                 className="px-2 py-0.5 rounded text-xs bg-indigo-700 hover:bg-indigo-600 text-white font-semibold"
               >
-                Ab (1)
+                {t('monitor.downVal1')}
               </button>
             </div>
           )}
@@ -705,7 +705,7 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
                 disabled={sending}
                 className="px-2 py-0.5 rounded text-xs bg-amber-700 hover:bg-amber-600 text-white font-semibold"
               >
-                Stop (0)
+                {t('monitor.stopVal0')}
               </button>
               <button
                 type="button"
@@ -713,7 +713,7 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
                 disabled={sending}
                 className="px-2 py-0.5 rounded text-xs bg-amber-700 hover:bg-amber-600 text-white font-semibold"
               >
-                Schritt (1)
+                {t('monitor.stepVal1')}
               </button>
             </div>
           )}
@@ -753,7 +753,7 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
               className="px-3 py-1 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-semibold flex items-center gap-1.5 transition-colors"
             >
               {sendSuccess ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Send className="w-3 h-3" />}
-              <span>{sendSuccess ? 'Gesendet!' : 'Senden'}</span>
+              <span>{sendSuccess ? t('monitor.sentBtn') : t('monitor.sendButton')}</span>
             </button>
           )}
 
@@ -788,21 +788,21 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/50">
-                {filteredTelegrams.map((t) => {
-                  const gaInfo = getGaInfo(t.destination)
+                {filteredTelegrams.map((tg) => {
+                  const gaInfo = getGaInfo(tg.destination)
                   return (
                     <tr
-                      key={t.id}
+                      key={tg.id}
                       className="hover:bg-slate-800/40 transition-colors text-[11px]"
                     >
                       <td className="py-1 px-3 text-slate-400 whitespace-nowrap">
-                        {t.timestamp}
+                        {tg.timestamp}
                       </td>
                       <td className="py-1 px-3 text-sky-400 font-bold whitespace-nowrap">
-                        {t.source}
+                        {tg.source}
                       </td>
                       <td className="py-1 px-3 text-emerald-400 font-bold whitespace-nowrap">
-                        {t.destination}
+                        {tg.destination}
                       </td>
                       <td className="py-1 px-3 whitespace-nowrap">
                         {gaInfo ? (
@@ -821,41 +821,41 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
                             )}
                           </div>
                         ) : (
-                          <span className="text-slate-600 text-[10px] italic">Unbekannt</span>
+                          <span className="text-slate-600 text-[10px] italic">{t('monitor.unknownGa')}</span>
                         )}
                       </td>
                       <td className="py-1 px-3 text-slate-300 whitespace-nowrap">
                         {(() => {
-                          const meta = lookupDpt(t.dpt)
+                          const meta = lookupDpt(tg.dpt)
                           return (
                             <span
                               className="font-mono text-[11px] text-sky-400 hover:text-sky-300 cursor-help"
-                              title={meta ? `${meta.name}: ${meta.descriptionDe} (${meta.format}${meta.unit ? `, ${meta.unit}` : ''})` : `DPT ${t.dpt}`}
+                              title={meta ? `${meta.name}: ${meta.descriptionDe} (${meta.format}${meta.unit ? `, ${meta.unit}` : ''})` : `DPT ${tg.dpt}`}
                             >
-                              {meta ? meta.dpt : t.dpt}
+                              {meta ? meta.dpt : tg.dpt}
                             </span>
                           )
                         })()}
                       </td>
                       <td className="py-1 px-3 text-slate-400 whitespace-nowrap">
                         <span className="bg-slate-800 px-1 py-0.2 rounded text-[10px]">
-                          {t.telegram_type}
+                          {tg.telegram_type}
                         </span>
                       </td>
                       <td className="py-1 px-3 text-right text-slate-100 font-semibold whitespace-nowrap">
-                        {t.value_formatted}
+                        {tg.value_formatted}
                       </td>
                       <td className="py-1 px-3 text-center whitespace-nowrap">
                         <button
                           onClick={() => {
                             setShowSender(true)
-                            handleSelectGa(t.destination)
+                            handleSelectGa(tg.destination)
                           }}
                           className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-400 hover:text-sky-300 text-[10px] font-sans flex items-center gap-1 mx-auto"
-                          title="GA in Sender übernehmen"
+                          title={t('monitor.copyGaToSender')}
                         >
                           <Tag className="w-2.5 h-2.5" />
-                          <span>Wählen</span>
+                          <span>{t('monitor.selectGaBtn')}</span>
                         </button>
                       </td>
                     </tr>
