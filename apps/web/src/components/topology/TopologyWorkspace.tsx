@@ -101,13 +101,13 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
   // Area / Line Modals
   const [isAddAreaOpen, setIsAddAreaOpen] = useState<boolean>(false)
   const [newAreaNumber, setNewAreaNumber] = useState<number>(2)
-  const [newAreaName, setNewAreaName] = useState<string>('Bereich 2')
+  const [newAreaName, setNewAreaName] = useState<string>(() => t('topology.defaultNewAreaName', { num: 2 }))
   const [newAreaMedium, setNewAreaMedium] = useState<KnxMediumType>('Tp')
 
   const [isAddLineOpen, setIsAddLineOpen] = useState<boolean>(false)
   const [addLineAreaId, setAddLineAreaId] = useState<string>('')
   const [newLineNumber, setNewLineNumber] = useState<number>(1)
-  const [newLineName, setNewLineName] = useState<string>('Linie 1.1')
+  const [newLineName, setNewLineName] = useState<string>(() => t('topology.defaultNewLineName', { area: 1, line: 1 }))
   const [newLineMedium, setNewLineMedium] = useState<KnxMediumType>('Tp')
 
   // Move Device State
@@ -131,7 +131,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
       setAuditResult(res)
       setIsAuditModalOpen(true)
     } catch (err: any) {
-      alert(err.message || 'Fehler beim Linienkoppler-Live-Audit')
+      alert(err.message || t('topology.errAuditCoupler'))
     } finally {
       setIsAuditingCoupler(false)
     }
@@ -143,7 +143,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
     try {
       await flashFilterTable(selectedLineId)
     } catch (err: any) {
-      alert(err.message || 'Fehler beim Flashen der Filtertabelle')
+      alert(err.message || t('topology.errFlashFilterTable'))
     } finally {
       setIsFlashingFilterTable(false)
     }
@@ -289,7 +289,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
       const summary = await fetchLineFilterTable(selectedLineId)
       setFilterTable(summary)
     } catch (err: any) {
-      alert(err.message || 'Fehler beim Aktualisieren des Filter-Modus')
+      alert(err.message || t('topology.errUpdateFilterMode'))
     }
   }
 
@@ -307,7 +307,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
       const summary = await fetchLineFilterTable(selectedLineId)
       setFilterTable(summary)
     } catch (err: any) {
-      alert(err.message || 'Fehler beim Ändern der manuellen Freigabe')
+      alert(err.message || t('topology.errToggleManualGa'))
     }
   }
 
@@ -323,7 +323,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
       setTopology(res.topology)
       setIsAddAreaOpen(false)
     } catch (err: any) {
-      alert(err.message || 'Fehler beim Erstellen des Bereichs')
+      alert(err.message || t('topology.errCreateArea'))
     }
   }
 
@@ -341,13 +341,13 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
       setTopology(res.topology)
       setIsAddLineOpen(false)
     } catch (err: any) {
-      alert(err.message || 'Fehler beim Erstellen der Linie')
+      alert(err.message || t('topology.errCreateLine'))
     }
   }
 
   // Handler: Delete Line
   const handleDeleteLine = async (lineId: string, lineAddr: string) => {
-    if (!confirm(`Möchtest du die Linie ${lineAddr} wirklich löschen?`)) return
+    if (!confirm(t('topology.deleteLineConfirm', { address: lineAddr }))) return
     try {
       const res = await deleteLine(lineId)
       setTopology(res.topology)
@@ -355,7 +355,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
         setSelectedLineId(null)
       }
     } catch (err: any) {
-      alert(err.message || 'Fehler beim Löschen der Linie')
+      alert(err.message || t('topology.errDeleteLine'))
     }
   }
 
@@ -375,7 +375,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
         }
       }
     } catch (err: any) {
-      alert(err.message || 'Fehler beim Verschieben des Geräts')
+      alert(err.message || t('topology.errMoveDevice'))
     } finally {
       setIsMoving(false)
     }
@@ -421,11 +421,11 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
             <div className="flex items-center gap-2">
               <h1 className="text-sm font-bold text-slate-100">{t('topology.title')}</h1>
               <span className="text-[10px] font-semibold uppercase bg-amber-500/10 text-amber-400 border border-amber-500/20 px-1.5 py-0.5 rounded">
-                Echtzeit Auto-Routing
+                {t('topology.realtimeAutoRoutingBadge')}
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
-              Bereiche, TP/IP-Linien, Koppler-Filtermodus & mathematisch exakte 8192-Byte Bitmasken
+              {t('topology.subtitleDesc')}
             </p>
           </div>
         </div>
@@ -434,19 +434,19 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
         <div className="hidden md:flex items-center gap-4 text-xs font-mono text-slate-300">
           <div className="flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1 rounded border border-slate-700/60">
             <Layers className="w-3.5 h-3.5 text-amber-400" />
-            <span>{totalAreas} Bereiche</span>
+            <span>{t('topology.areasCountBadge', { count: totalAreas })}</span>
           </div>
           <div className="flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1 rounded border border-slate-700/60">
             <Network className="w-3.5 h-3.5 text-sky-400" />
-            <span>{totalLines} Linien</span>
+            <span>{t('topology.linesCountBadge', { count: totalLines })}</span>
           </div>
           <div className="flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1 rounded border border-slate-700/60">
             <ArrowLeftRight className="w-3.5 h-3.5 text-emerald-400" />
-            <span>{totalCouplers} Koppler</span>
+            <span>{t('topology.couplersCountBadge', { count: totalCouplers })}</span>
           </div>
           <div className="flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1 rounded border border-slate-700/60">
             <Cpu className="w-3.5 h-3.5 text-purple-400" />
-            <span>{totalDevices} Geräte</span>
+            <span>{t('topology.devicesCountBadge', { count: totalDevices })}</span>
           </div>
         </div>
 
@@ -454,33 +454,36 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
         <div className="flex items-center gap-2">
           <button
             onClick={() => {
-              setNewAreaNumber((topology?.areas.length || 0) + 1)
-              setNewAreaName(`Bereich ${(topology?.areas.length || 0) + 1}`)
+              const num = (topology?.areas.length || 0) + 1
+              setNewAreaNumber(num)
+              setNewAreaName(t('topology.defaultNewAreaName', { num }))
               setIsAddAreaOpen(true)
             }}
             className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 hover:border-slate-600 transition-colors"
           >
             <Plus className="w-3.5 h-3.5 text-amber-400" />
-            <span>Bereich</span>
+            <span>{t('topology.addAreaShort')}</span>
           </button>
           <button
             onClick={() => {
               if (topology && topology.areas.length > 0) {
+                const areaNum = topology.areas[0].area_number
+                const lineNum = topology.areas[0].lines.length + 1
                 setAddLineAreaId(topology.areas[0].id)
-                setNewLineNumber(topology.areas[0].lines.length + 1)
-                setNewLineName(`Linie ${topology.areas[0].area_number}.${topology.areas[0].lines.length + 1}`)
+                setNewLineNumber(lineNum)
+                setNewLineName(t('topology.defaultNewLineName', { area: areaNum, line: lineNum }))
               }
               setIsAddLineOpen(true)
             }}
             className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 hover:border-slate-600 transition-colors"
           >
             <Plus className="w-3.5 h-3.5 text-sky-400" />
-            <span>Linie</span>
+            <span>{t('topology.addLineShort')}</span>
           </button>
           <button
             onClick={loadTopologyData}
             className="p-1.5 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800 border border-slate-800 transition-colors"
-            title="Topologie aktualisieren"
+            title={t('topology.refreshTooltip')}
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
@@ -489,7 +492,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
               onClick={onSwitchToCanvas}
               className="flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-900/30 transition-all ml-1"
             >
-              <span>Zurück zum Canvas</span>
+              <span>{t('topology.backToCanvas')}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           )}
@@ -501,11 +504,11 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
         <div className="bg-rose-950/60 border-b border-rose-800/80 px-5 py-2 flex items-center justify-between text-xs text-rose-200 shrink-0">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
-            <span className="font-semibold">Topologie-Warnungen ({issues.length}):</span>
+            <span className="font-semibold">{t('topology.topologyIssuesTitle', { count: issues.length })}</span>
             <span>{issues[0].message}</span>
             {issues.length > 1 && (
               <span className="text-rose-400 underline cursor-pointer ml-2">
-                +{issues.length - 1} weitere anzeigen
+                {t('topology.moreIssues', { count: issues.length - 1 })}
               </span>
             )}
           </div>
@@ -517,8 +520,8 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
         {/* Left Sidebar: Topology Tree */}
         <aside className="w-80 border-r border-slate-800 bg-slate-900/50 flex flex-col shrink-0 overflow-y-auto">
           <div className="p-3 border-b border-slate-800 bg-slate-900/70 text-xs font-bold text-slate-300 flex items-center justify-between">
-            <span className="uppercase tracking-wider text-[11px] text-slate-400">KNX Hierarchie</span>
-            <span className="text-[10px] text-slate-500">{totalLines} Linien konfiguriert</span>
+            <span className="uppercase tracking-wider text-[11px] text-slate-400">{t('topology.knxHierarchyTitle')}</span>
+            <span className="text-[10px] text-slate-500">{t('topology.linesConfiguredCount', { count: totalLines })}</span>
           </div>
 
           <div className="p-2 space-y-3">
@@ -565,13 +568,13 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                               <span className="truncate">{line.name}</span>
                             </div>
                             <div className="text-[10px] text-slate-400 flex items-center gap-2 mt-0.5">
-                              <span>{devCount} Geräte</span>
+                              <span>{t('topology.devicesCountShort', { count: devCount })}</span>
                               <span>•</span>
                               <span className="uppercase">{line.medium}</span>
                               {hasCoupler && (
                                 <>
                                   <span>•</span>
-                                  <span className="text-emerald-400">Koppler aktiv</span>
+                                  <span className="text-emerald-400">{t('topology.couplerActive')}</span>
                                 </>
                               )}
                             </div>
@@ -586,7 +589,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                                 handleDeleteLine(line.id, line.address)
                               }}
                               className="opacity-0 group-hover:opacity-100 p-1 hover:text-rose-400 transition-opacity"
-                              title="Linie löschen"
+                              title={t('topology.deleteLineTooltip')}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -603,7 +606,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
 
                   {area.lines.length === 0 && (
                     <div className="p-3 text-[11px] text-slate-500 text-center italic">
-                      Keine Linien in diesem Bereich angelegt.
+                      {t('topology.noLinesInArea')}
                     </div>
                   )}
                 </div>
@@ -622,30 +625,30 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                   <span className="text-xl font-black font-mono text-amber-400">{selectedLine.address}</span>
                   <h2 className="text-base font-bold text-slate-100">{selectedLine.name}</h2>
                   <span className="text-xs uppercase font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-                    Medium: {selectedLine.medium}
+                    {t('topology.mediumLabel', { medium: selectedLine.medium })}
                   </span>
                   {selectedLine.line_number === 0 ? (
                     <span className="text-xs font-semibold px-2 py-0.5 rounded bg-sky-500/10 text-sky-400 border border-sky-500/20">
-                      Hauptlinie / Backbone
+                      {t('topology.backboneLine')}
                     </span>
                   ) : (
                     <span className="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                      Sublinie
+                      {t('topology.subLine')}
                     </span>
                   )}
                 </div>
                 <p className="text-xs text-slate-400 mt-1">
-                  Linienkoppler-Adresse:{' '}
+                  {t('topology.couplerAddressLabel')}{' '}
                   <span className="font-mono text-slate-200">
                     {filterTable?.coupler_address || `${selectedLine.address}.0`}
                   </span>{' '}
-                  • {lineDevices.length} physische Geräte auf dieser Linie verknüpft
+                  {t('topology.devicesLinkedCount', { count: lineDevices.length })}
                 </p>
               </div>
 
               {/* Coupler Filter Mode Switcher */}
               <div className="flex items-center gap-2 bg-slate-950 p-1.5 rounded-lg border border-slate-800">
-                <span className="text-[11px] font-semibold text-slate-400 px-2">Koppler-Modus:</span>
+                <span className="text-[11px] font-semibold text-slate-400 px-2">{t('topology.couplerModeLabel')}</span>
                 <button
                   onClick={() => handleSetCouplerMode('Filter')}
                   className={`px-3 py-1 rounded text-xs font-semibold transition-all ${
@@ -653,9 +656,9 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                       ? 'bg-emerald-600 text-white shadow-md shadow-emerald-950'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
-                  title="Normaler Betriebsmodus: Nur projektierte Gruppenadressen werden weitergeleitet, schont den Hauptlinien-Bus"
+                  title={t('topology.modeFilterTitle')}
                 >
-                  Filtern (Normal)
+                  {t('topology.modeFilterShort')}
                 </button>
                 <button
                   onClick={() => handleSetCouplerMode('RouteAll')}
@@ -664,9 +667,9 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                       ? 'bg-amber-600 text-white shadow-md shadow-amber-950'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
-                  title="Inbetriebnahme & Diagnose: Alle Telegramme passieren ungefiltert (Durchzug)"
+                  title={t('topology.modeRouteTitle')}
                 >
-                  Durchleiten (Diagnose)
+                  {t('topology.modeRouteShort')}
                 </button>
                 <button
                   onClick={() => handleSetCouplerMode('BlockAll')}
@@ -675,9 +678,9 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                       ? 'bg-rose-600 text-white shadow-md shadow-rose-950'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
-                  title="Sicherheit & Wartung: Sämtlicher Linienverkehr wird an der Koppler-Grenze blockiert"
+                  title={t('topology.modeBlockTitle')}
                 >
-                  Sperren
+                  {t('topology.modeBlockShort')}
                 </button>
               </div>
             </div>
@@ -694,10 +697,10 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                   }`}
                 >
                   <Filter className="w-4 h-4" />
-                  <span>Automatische Filtertabelle</span>
+                  <span>{t('topology.autoFilterTableTab')}</span>
                   {filterTable && (
                     <span className="px-1.5 py-0.2 rounded-full bg-slate-800 text-[10px] text-slate-300">
-                      {filterTable.forwarded_count} Pass / {filterTable.filtered_count} Block
+                      {t('topology.passBlockCount', { pass: filterTable.forwarded_count, block: filterTable.filtered_count })}
                     </span>
                   )}
                 </button>
@@ -711,7 +714,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                   }`}
                 >
                   <Cpu className="w-4 h-4" />
-                  <span>Geräte auf dieser Linie ({lineDevices.length})</span>
+                  <span>{t('topology.devicesOnLineTab', { count: lineDevices.length })}</span>
                 </button>
 
                 <button
@@ -723,7 +726,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                   }`}
                 >
                   <Activity className="w-4 h-4" />
-                  <span>Topologie-Integrität & Koppler-Health</span>
+                  <span>{t('topology.integrityHealthTab')}</span>
                   {healthReport && (
                     <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
                       healthReport.health_score >= 90
@@ -732,7 +735,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                         ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
                         : 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
                     }`}>
-                      {healthReport.health_score}% Score
+                      {t('topology.scoreBadge', { score: healthReport.health_score })}
                     </span>
                   )}
                 </button>
@@ -746,33 +749,33 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                     className="flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-mono text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 transition-colors"
                   >
                     <Binary className="w-3.5 h-3.5 text-sky-400" />
-                    <span>8192-Byte Bitmaske</span>
+                    <span>{t('topology.bitmap8192Btn')}</span>
                   </button>
                   <button
                     onClick={handleDownloadFilterBinary}
                     className="flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-semibold text-slate-100 bg-emerald-600/80 hover:bg-emerald-600 transition-colors"
-                    title="8192-Byte Rohbinärdatei für KNX Koppler-Flash herunterladen"
+                    title={t('topology.binExportTooltip')}
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>.bin Export</span>
+                    <span>{t('topology.binExportBtn')}</span>
                   </button>
                   <button
                     onClick={handleAuditCoupler}
                     disabled={isAuditingCoupler}
                     className="flex items-center gap-1.5 px-3 py-1 rounded text-xs font-semibold text-sky-200 bg-sky-950/80 hover:bg-sky-900 border border-sky-500/40 disabled:opacity-50 transition-colors shadow-sm"
-                    title="Aktuelle 8192-Byte Filter-Bitmap aus dem Koppler über den Bus auslesen und bitgenau mit dem Projekt vergleichen"
+                    title={t('topology.liveAuditTooltip')}
                   >
                     <Activity className={`w-3.5 h-3.5 text-sky-400 ${isAuditingCoupler ? 'animate-spin' : ''}`} />
-                    <span>{isAuditingCoupler ? 'Lese Koppler...' : 'Live-Audit: Koppler abgleichen'}</span>
+                    <span>{isAuditingCoupler ? t('topology.readingCouplerBtn') : t('topology.liveAuditBtn')}</span>
                   </button>
                   <button
                     onClick={handleFlashFilterTable}
                     disabled={isFlashingFilterTable}
                     className="flex items-center gap-1.5 px-3 py-1 rounded text-xs font-semibold text-white bg-amber-600 hover:bg-amber-500 disabled:opacity-50 transition-colors shadow-sm"
-                    title="Berechnete Filtertabelle per Live-Job direkt in den Linienkoppler flashen"
+                    title={t('topology.flashCouplerTooltip')}
                   >
                     <Zap className="w-3.5 h-3.5 text-amber-200" />
-                    <span>{isFlashingFilterTable ? 'Wird geflasht...' : 'In Koppler flashen'}</span>
+                    <span>{isFlashingFilterTable ? t('topology.flashingFilterBtn') : t('topology.flashCouplerBtn')}</span>
                   </button>
                 </div>
               )}
@@ -786,7 +789,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                   <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                     <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between">
                       <div>
-                        <div className="text-[11px] text-slate-400 font-medium">Gruppenadressen im Projekt</div>
+                        <div className="text-[11px] text-slate-400 font-medium">{t('topology.gasInProject')}</div>
                         <div className="text-xl font-bold font-mono text-slate-100 mt-0.5">
                           {filterTable.total_gas}
                         </div>
@@ -798,7 +801,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
 
                     <div className="p-3.5 rounded-xl bg-emerald-950/40 border border-emerald-800/60 flex items-center justify-between">
                       <div>
-                        <div className="text-[11px] text-emerald-400 font-medium">Weitergeleitet (Bit = 1)</div>
+                        <div className="text-[11px] text-emerald-400 font-medium">{t('topology.forwardedBit1')}</div>
                         <div className="text-xl font-bold font-mono text-emerald-300 mt-0.5">
                           {filterTable.forwarded_count}
                         </div>
@@ -810,7 +813,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
 
                     <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between">
                       <div>
-                        <div className="text-[11px] text-slate-400 font-medium">Gefiltert / Blockiert (Bit = 0)</div>
+                        <div className="text-[11px] text-slate-400 font-medium">{t('topology.blockedBit')}</div>
                         <div className="text-xl font-bold font-mono text-slate-300 mt-0.5">
                           {filterTable.filtered_count}
                         </div>
@@ -822,7 +825,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
 
                     <div className="p-3.5 rounded-xl bg-sky-950/40 border border-sky-800/60 flex items-center justify-between">
                       <div>
-                        <div className="text-[11px] text-sky-400 font-medium">Buslast-Reduktion Hauptlinie</div>
+                        <div className="text-[11px] text-sky-400 font-medium">{t('topology.busLoadReduction')}</div>
                         <div className="text-xl font-bold font-mono text-sky-300 mt-0.5">
                           {filterTable.total_gas > 0
                             ? Math.round((filterTable.filtered_count / filterTable.total_gas) * 100)
@@ -843,7 +846,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                     <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
                       <span className="flex items-center gap-1.5 text-sky-400">
                         <Binary className="w-4 h-4" />
-                        8192-Byte Binäre Filtertabelle (65.536 Bits für KNX GAs 0/0/0 bis 31/7/255)
+                        {t('topology.bitmapModalTitle')}
                       </span>
                       <button
                         onClick={() => setShowHexBitmap(false)}
@@ -856,7 +859,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                       {filterTable.raw_bitmap_hex}
                     </div>
                     <div className="text-[11px] text-slate-500">
-                      Exakte Übereinstimmung mit KNX System 2 / System 7 Linienkoppler-Speicherabbild.
+                      {t('topology.bitmapModalDesc')}
                     </div>
                   </div>
                 )}
@@ -868,7 +871,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                       <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
-                        placeholder="Gruppenadresse, Name oder Aktor suchen..."
+                        placeholder={t('topology.searchGaNamePlaceholder')}
                         value={filterSearch}
                         onChange={(e) => setFilterSearch(e.target.value)}
                         className="pl-8 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500 w-64 md:w-80"
@@ -886,7 +889,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      Alle ({filterTable?.entries.length || 0})
+                      {t('topology.filterAllCount', { count: filterTable?.entries.length || 0 })}
                     </button>
                     <button
                       onClick={() => setFilterTab('forward')}
@@ -896,7 +899,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      Weiterleiten ({filterTable?.forwarded_count || 0})
+                      {t('topology.filterForwardCount', { count: filterTable?.forwarded_count || 0 })}
                     </button>
                     <button
                       onClick={() => setFilterTab('block')}
@@ -906,7 +909,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      Blockiert ({filterTable?.filtered_count || 0})
+                      {t('topology.filterBlockCount', { count: filterTable?.filtered_count || 0 })}
                     </button>
                     <button
                       onClick={() => setFilterTab('manual')}
@@ -916,7 +919,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      Manuelle Freigaben ({selectedLine?.manual_forward_gas?.length || 0})
+                      {t('topology.filterManualCount', { count: selectedLine?.manual_forward_gas?.length || 0 })}
                     </button>
                   </div>
                 </div>
@@ -927,13 +930,13 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                     <table className="w-full text-left text-xs">
                       <thead className="sticky top-0 bg-slate-900 border-b border-slate-800 text-[11px] font-semibold text-slate-400 uppercase tracking-wider z-10">
                         <tr>
-                          <th className="py-2.5 px-4 w-28">Status</th>
-                          <th className="py-2.5 px-4 w-24">GA</th>
-                          <th className="py-2.5 px-4 w-48">Gruppenname</th>
+                          <th className="py-2.5 px-4 w-28">{t('topology.colStatus')}</th>
+                          <th className="py-2.5 px-4 w-24">{t('topology.colGa')}</th>
+                          <th className="py-2.5 px-4 w-48">{t('topology.colGroupName')}</th>
                           <th className="py-2.5 px-4 w-20">DPT</th>
-                          <th className="py-2.5 px-4">Routing-Entscheidung & Grund</th>
-                          <th className="py-2.5 px-4 w-52">Sublinie & Extern</th>
-                          <th className="py-2.5 px-4 w-24 text-right">Override</th>
+                          <th className="py-2.5 px-4">{t('topology.colDecisionReason')}</th>
+                          <th className="py-2.5 px-4 w-52">{t('topology.subLineAndExt')}</th>
+                          <th className="py-2.5 px-4 w-24 text-right">{t('topology.colOverride')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800/60 font-mono">
@@ -952,11 +955,11 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                               <td className="py-3 px-4 font-sans">
                                 {isForward ? (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                                    <Check className="w-3 h-3" /> Weiterleiten
+                                    <Check className="w-3 h-3" /> {t('topology.statusForward')}
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-slate-800 text-slate-400 border border-slate-700">
-                                    <X className="w-3 h-3" /> Blockieren
+                                    <X className="w-3 h-3" /> {t('topology.statusBlock')}
                                   </span>
                                 )}
                               </td>
@@ -977,7 +980,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                                 <div className="flex items-center gap-1.5">
                                   {isManual && (
                                     <span className="text-[10px] font-bold bg-amber-500/20 text-amber-300 px-1 rounded">
-                                      MANUELL
+                                      {t('topology.badgeManual')}
                                     </span>
                                   )}
                                   <span>{entry.reason}</span>
@@ -988,13 +991,13 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                               <td className="py-3 px-4 font-sans text-[11px] text-slate-400">
                                 {entry.subline_devices.length > 0 && (
                                   <div>
-                                    <span className="text-emerald-400 font-medium">Intern:</span>{' '}
+                                    <span className="text-emerald-400 font-medium">{t('topology.internalLabel')}</span>{' '}
                                     {entry.subline_devices.join(', ')}
                                   </div>
                                 )}
                                 {entry.extline_devices.length > 0 && (
                                   <div>
-                                    <span className="text-sky-400 font-medium">Extern:</span>{' '}
+                                    <span className="text-sky-400 font-medium">{t('topology.externalLabel')}</span>{' '}
                                     {entry.extline_devices.join(', ')}
                                   </div>
                                 )}
@@ -1009,9 +1012,9 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                                       ? 'bg-amber-600 text-white'
                                       : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
                                   }`}
-                                  title="Erzwingt Weiterleitung dieser Gruppenadresse unabhängig vom Routing"
+                                  title={t('topology.manualOverrideTooltip')}
                                 >
-                                  {isManual ? 'Freigegeben' : 'Freigeben'}
+                                  {isManual ? t('topology.releasedBtn') : t('topology.releaseBtn')}
                                 </button>
                               </td>
                             </tr>
@@ -1021,7 +1024,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                         {visibleFilterEntries.length === 0 && (
                           <tr>
                             <td colSpan={7} className="py-8 text-center text-slate-500 font-sans text-xs">
-                              Keine Gruppenadressen für die ausgewählten Kriterien gefunden.
+                              {t('topology.noGasFound')}
                             </td>
                           </tr>
                         )}
@@ -1038,11 +1041,10 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                 <div className="flex items-center justify-between">
                   <div>
                     <h3 className="text-sm font-bold text-slate-100">
-                      Geräte auf Linie {selectedLine.address} ({lineDevices.length})
+                      {t('topology.devicesOnLineTitle', { address: selectedLine.address, count: lineDevices.length })}
                     </h3>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      Physische KNX Geräte mit Adressen im Bereich {selectedLine.address}.1 bis{' '}
-                      {selectedLine.address}.255
+                      {t('topology.devicesOnLineDesc', { address: selectedLine.address })}
                     </p>
                   </div>
                 </div>
@@ -1052,11 +1054,11 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                     <table className="w-full text-left text-xs">
                       <thead className="sticky top-0 bg-slate-900 border-b border-slate-800 text-[11px] font-semibold text-slate-400 uppercase tracking-wider z-10">
                         <tr>
-                          <th className="py-2.5 px-4 w-28">Phys. Adresse</th>
-                          <th className="py-2.5 px-4">Gerätename</th>
-                          <th className="py-2.5 px-4 w-40">Hersteller / Modell</th>
-                          <th className="py-2.5 px-4 w-28">KOs verknüpft</th>
-                          <th className="py-2.5 px-4 w-48 text-right">Aktionen</th>
+                          <th className="py-2.5 px-4 w-28">{t('topology.physAddressCol')}</th>
+                          <th className="py-2.5 px-4">{t('topology.deviceNameCol')}</th>
+                          <th className="py-2.5 px-4 w-40">{t('topology.colManufacturerModel')}</th>
+                          <th className="py-2.5 px-4 w-28">{t('topology.colKosLinked')}</th>
+                          <th className="py-2.5 px-4 w-48 text-right">{t('topology.colActions')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800/60">
@@ -1079,7 +1081,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                                 <span>{dev.name}</span>
                                 {isCoupler && (
                                   <span className="text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded">
-                                    Linienkoppler
+                                    {t('topology.lineCoupler')}
                                   </span>
                                 )}
                               </td>
@@ -1091,7 +1093,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
 
                               {/* KOs */}
                               <td className="py-3 px-4 text-slate-300 font-mono">
-                                {linkedGaCount} / {koCount} KOs
+                                {t('topology.kosCountFormat', { linked: linkedGaCount, total: koCount })}
                               </td>
 
                               {/* Actions */}
@@ -1101,7 +1103,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                                     onClick={() => onOpenDeviceModal(dev)}
                                     className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition-colors"
                                   >
-                                    KOs & Parameter
+                                    {t('topology.kosAndParamsBtn')}
                                   </button>
                                 )}
                                 <button
@@ -1113,9 +1115,9 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                                     setTargetLineAddress(otherLine ? otherLine.address : '1.2')
                                   }}
                                   className="px-2.5 py-1 rounded bg-slate-800 hover:bg-amber-600 hover:text-white text-slate-300 text-xs font-medium transition-colors"
-                                  title="Gerät auf eine andere KNX Linie verschieben"
+                                  title={t('topology.moveBtnTooltip')}
                                 >
-                                  Verschieben
+                                  {t('topology.moveBtn')}
                                 </button>
                               </td>
                             </tr>
@@ -1125,7 +1127,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                         {lineDevices.length === 0 && (
                           <tr>
                             <td colSpan={5} className="py-8 text-center text-slate-500 text-xs">
-                              Auf dieser Linie sind noch keine KNX Geräte angelegt.
+                              {t('topology.noDevicesOnLine')}
                             </td>
                           </tr>
                         )}
@@ -1155,7 +1157,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                         {healthReport?.health_score ?? 100}%
                       </span>
                       <span className="text-[10px] uppercase font-bold tracking-wider mt-1 opacity-80">
-                        Score
+                        {t('topology.scoreLabel')}
                       </span>
                     </div>
 
@@ -1163,18 +1165,17 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                       <div className="flex items-center gap-2">
                         <h2 className="text-base font-bold text-slate-100">
                           {(healthReport?.health_score ?? 100) >= 90
-                            ? 'Topologie-Integrität: Exzellent'
+                            ? t('topology.integrityExcellent')
                             : (healthReport?.health_score ?? 100) >= 70
-                            ? 'Topologie-Integrität: Optimierungsbedarf'
-                            : 'Topologie-Integrität: Kritische Warnungen'}
+                            ? t('topology.integrityNeedsOpt')
+                            : t('topology.integrityCritical')}
                         </h2>
                         <span className="text-[10px] bg-slate-800 text-slate-300 border border-slate-700 px-2 py-0.5 rounded font-mono">
-                          ETS-Topologie-Engine
+                          {t('topology.etsTopologyEngine')}
                         </span>
                       </div>
                       <p className="text-xs text-slate-400 mt-1 max-w-xl">
-                        Automatische Prüfung der Linienkoppler-Filtertabellen auf Querverweis-Blockaden,
-                        Berechnung der theoretischen TP-Buslast und Erkennung isolierter KNX-Geräte.
+                        {t('topology.integrityDesc')}
                       </p>
                     </div>
                   </div>
@@ -1186,7 +1187,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                       className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-2 border border-slate-700 transition-all cursor-pointer"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${loadingHealth ? 'animate-spin' : ''}`} />
-                      <span>Neu analysieren</span>
+                      <span>{t('topology.reanalyzeBtn')}</span>
                     </button>
                   </div>
                 </div>
@@ -1194,25 +1195,25 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                 {/* KPI Summary Cards */}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                   <div className="bg-slate-900/60 rounded-xl border border-slate-800 p-4">
-                    <div className="text-[11px] text-slate-400 font-medium">Bereiche (Subnetze)</div>
+                    <div className="text-[11px] text-slate-400 font-medium">{t('topology.areasCountLabel')}</div>
                     <div className="text-xl font-bold font-mono text-amber-400 mt-1">
                       {healthReport?.total_areas ?? totalAreas}
                     </div>
                   </div>
                   <div className="bg-slate-900/60 rounded-xl border border-slate-800 p-4">
-                    <div className="text-[11px] text-slate-400 font-medium">KNX Linien</div>
+                    <div className="text-[11px] text-slate-400 font-medium">{t('topology.linesCountLabel')}</div>
                     <div className="text-xl font-bold font-mono text-sky-400 mt-1">
                       {healthReport?.total_lines ?? totalLines}
                     </div>
                   </div>
                   <div className="bg-slate-900/60 rounded-xl border border-slate-800 p-4">
-                    <div className="text-[11px] text-slate-400 font-medium">Linienkoppler</div>
+                    <div className="text-[11px] text-slate-400 font-medium">{t('topology.couplersCountLabel')}</div>
                     <div className="text-xl font-bold font-mono text-emerald-400 mt-1">
                       {healthReport?.total_couplers ?? totalCouplers}
                     </div>
                   </div>
                   <div className="bg-slate-900/60 rounded-xl border border-slate-800 p-4">
-                    <div className="text-[11px] text-slate-400 font-medium">Isolierte Geräte</div>
+                    <div className="text-[11px] text-slate-400 font-medium">{t('topology.isolatedDevicesCountLabel')}</div>
                     <div className={`text-xl font-bold font-mono mt-1 ${
                       (healthReport?.isolated_devices?.length ?? 0) > 0 ? 'text-rose-400' : 'text-slate-400'
                     }`}>
@@ -1227,11 +1228,11 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                     <div className="flex items-center gap-2">
                       <ArrowLeftRight className="w-4 h-4 text-emerald-400" />
                       <h3 className="text-sm font-bold text-slate-100">
-                        Linienkoppler-Filtertabellen & Querverweis-Prüfung
+                        {t('topology.couplerValidationTitle')}
                       </h3>
                     </div>
                     <span className="text-xs text-slate-400 font-mono">
-                      {healthReport?.couplers?.length ?? 0} Koppler analysiert
+                      {t('topology.couplersAnalyzedCount', { count: healthReport?.couplers?.length ?? 0 })}
                     </span>
                   </div>
 
@@ -1254,7 +1255,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                                   {c.coupler_address}
                                 </span>
                                 <span className="text-xs text-slate-400">
-                                  (Linie {c.line_address})
+                                  {t('topology.lineParen', { address: c.line_address })}
                                 </span>
                               </div>
                               <span
@@ -1272,15 +1273,15 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
 
                             <div className="grid grid-cols-2 gap-2 text-xs py-2 border-y border-slate-800/60">
                               <div>
-                                <span className="text-slate-500 block text-[10px]">Weitergeleitet:</span>
+                                <span className="text-slate-500 block text-[10px]">{t('topology.forwardedLabel')}</span>
                                 <span className="font-mono text-emerald-400 font-bold">
-                                  {c.forwarded_gas_count} GAs
+                                  {t('topology.gasCount', { count: c.forwarded_gas_count })}
                                 </span>
                               </div>
                               <div>
-                                <span className="text-slate-500 block text-[10px]">Gesperrt:</span>
+                                <span className="text-slate-500 block text-[10px]">{t('topology.blockedLabel')}</span>
                                 <span className="font-mono text-slate-400 font-bold">
-                                  {c.blocked_gas_count} GAs
+                                  {t('topology.gasCount', { count: c.blocked_gas_count })}
                                 </span>
                               </div>
                             </div>
@@ -1291,11 +1292,11 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                                 <div className="font-bold flex items-center gap-1.5 text-rose-300">
                                   <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                                   <span>
-                                    {c.blocked_cross_line_gas.length} Querverweis-GA(s) fälschlich blockiert!
+                                    {t('topology.blockedCrossLineTitle', { count: c.blocked_cross_line_gas.length })}
                                   </span>
                                 </div>
                                 <div className="text-[11px] text-rose-200/80">
-                                  Diese Gruppenadressen sind über Koppler-Grenzen hinweg verdrahtet, werden jedoch nicht weitergeleitet:
+                                  {t('topology.blockedCrossLineDesc')}
                                 </div>
                                 <div className="flex flex-wrap gap-1 pt-1">
                                   {c.blocked_cross_line_gas.map((ga) => (
@@ -1311,7 +1312,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                             ) : (
                               <div className="mt-3 text-[11px] text-emerald-400/80 flex items-center gap-1.5">
                                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                                <span>Alle linienübergreifenden GAs werden korrekt weitergeleitet.</span>
+                                <span>{t('topology.crossLineAllForwarded')}</span>
                               </div>
                             )}
                           </div>
@@ -1320,7 +1321,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                     </div>
                   ) : (
                     <div className="py-6 text-center text-slate-500 text-xs">
-                      Keine Linienkoppler in der Topologie konfiguriert (Einzellinien-System).
+                      {t('topology.noCouplersConfigured')}
                     </div>
                   )}
                 </div>
@@ -1331,11 +1332,11 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                     <div className="flex items-center gap-2">
                       <Network className="w-4 h-4 text-sky-400" />
                       <h3 className="text-sm font-bold text-slate-100">
-                        Linien-Bandbreiten & Lastanalyse (9600 Baud TP / IP)
+                        {t('topology.bandwidthAnalysisTitle')}
                       </h3>
                     </div>
                     <span className="text-xs text-slate-400 font-mono">
-                      TP-Frame-Modell (11 Bit/Byte + 50 Bit Pausen)
+                      {t('topology.tpFrameModelDesc')}
                     </span>
                   </div>
 
@@ -1343,19 +1344,19 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                     <table className="w-full text-left text-xs">
                       <thead className="bg-slate-950/80 border-b border-slate-800 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
                         <tr>
-                          <th className="py-2.5 px-4">Linie</th>
-                          <th className="py-2.5 px-4">Medium</th>
-                          <th className="py-2.5 px-4">Geräte</th>
-                          <th className="py-2.5 px-4">KOs gesamt</th>
-                          <th className="py-2.5 px-4">Geschätzte Buslast</th>
-                          <th className="py-2.5 px-4 text-right">Status</th>
+                          <th className="py-2.5 px-4">{t('topology.colLine')}</th>
+                          <th className="py-2.5 px-4">{t('topology.colMedium')}</th>
+                          <th className="py-2.5 px-4">{t('topology.colDevices')}</th>
+                          <th className="py-2.5 px-4">{t('topology.colTotalKos')}</th>
+                          <th className="py-2.5 px-4">{t('topology.colEstimatedLoad')}</th>
+                          <th className="py-2.5 px-4 text-right">{t('topology.colStatusRight')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800/60 font-sans">
                         {(healthReport?.lines ?? []).map((l) => (
                           <tr key={l.line_address} className="hover:bg-slate-800/30 transition-colors">
                             <td className="py-3 px-4 font-mono font-bold text-sky-400">
-                              Linie {l.line_address}
+                              {t('topology.linePrefix', { address: l.line_address })}
                             </td>
                             <td className="py-3 px-4">
                               <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-slate-800 text-slate-300 border border-slate-700">
@@ -1363,7 +1364,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                               </span>
                             </td>
                             <td className="py-3 px-4 font-mono text-slate-200">
-                              {l.device_count} Geräte
+                              {t('topology.devicesCountShort', { count: l.device_count })}
                             </td>
                             <td className="py-3 px-4 font-mono text-slate-300">
                               {l.total_kos} KOs
@@ -1412,7 +1413,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                   <div className="bg-rose-950/30 rounded-xl border border-rose-500/30 p-5 space-y-3">
                     <div className="flex items-center gap-2 text-rose-300 text-sm font-bold">
                       <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
-                      <span>Gefundene Topologie-Konflikte & Warnungen ({healthReport?.issues.length})</span>
+                      <span>{t('topology.conflictsWarningsTitle', { count: healthReport?.issues.length || 0 })}</span>
                     </div>
                     <div className="space-y-2">
                       {healthReport?.issues.map((issue, idx) => (
@@ -1422,12 +1423,17 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                         >
                           <div>
                             <span className="font-semibold text-rose-300">
-                              {issue.line_address ? `Linie ${issue.line_address}` : issue.device_address ? `Gerät ${issue.device_address}` : 'Topologie'}:
+                              {issue.line_address
+                                ? t('topology.linePrefix', { address: issue.line_address })
+                                : issue.device_address
+                                ? t('topology.devicePrefix', { address: issue.device_address })
+                                : t('topology.topologyFallbackPrefix')}
+                              :
                             </span>{' '}
                             <span>{issue.message}</span>
                           </div>
                           <span className="px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-rose-900/40 text-rose-300 border border-rose-500/30 shrink-0">
-                            {issue.severity || 'Warnung'}
+                            {issue.severity || t('topology.warningSeverityFallback')}
                           </span>
                         </div>
                       ))}
@@ -1440,9 +1446,9 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center text-slate-500 text-xs p-8">
             <Network className="w-12 h-12 text-slate-700 mb-3" />
-            <p className="text-sm font-semibold text-slate-400">Keine Linie ausgewählt</p>
+            <p className="text-sm font-semibold text-slate-400">{t('topology.noLineSelectedTitle')}</p>
             <p className="text-slate-600 mt-1">
-              Wähle links im Topologie-Baum eine Linie aus, um deren Filtertabelle und Geräte einzusehen.
+              {t('topology.noLineSelectedDesc')}
             </p>
           </div>
         )}
@@ -1458,7 +1464,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
                 <Layers className="w-4 h-4 text-amber-400" />
-                Neuen KNX Bereich anlegen
+                {t('topology.createAreaTitle')}
               </h3>
               <button
                 type="button"
@@ -1471,7 +1477,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block text-slate-300 font-medium mb-1">Bereichsnummer (0..15)</label>
+                <label className="block text-slate-300 font-medium mb-1">{t('topology.areaNumberLabel')}</label>
                 <input
                   type="number"
                   min="0"
@@ -1481,11 +1487,11 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                   className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-amber-500"
                   required
                 />
-                <span className="text-[10px] text-slate-500">Bereich 0 ist der IP-Backbone.</span>
+                <span className="text-[10px] text-slate-500">{t('topology.area0Hint')}</span>
               </div>
 
               <div>
-                <label className="block text-slate-300 font-medium mb-1">Name des Bereichs</label>
+                <label className="block text-slate-300 font-medium mb-1">{t('topology.areaNameLabel')}</label>
                 <input
                   type="text"
                   value={newAreaName}
@@ -1496,15 +1502,15 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
               </div>
 
               <div>
-                <label className="block text-slate-300 font-medium mb-1">Übertragungsmedium</label>
+                <label className="block text-slate-300 font-medium mb-1">{t('topology.mediumTypeLabel')}</label>
                 <select
                   value={newAreaMedium}
                   onChange={(e) => setNewAreaMedium(e.target.value as KnxMediumType)}
                   className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-amber-500"
                 >
-                  <option value="Tp">TP (Twisted Pair / 9600 Baud)</option>
-                  <option value="Ip">IP (KNXnet/IP Routing)</option>
-                  <option value="Rf">RF (Radio Frequency)</option>
+                  <option value="Tp">{t('topology.mediumTpFull')}</option>
+                  <option value="Ip">{t('topology.mediumIpFull')}</option>
+                  <option value="Rf">{t('topology.mediumRfFull')}</option>
                 </select>
               </div>
             </div>
@@ -1515,13 +1521,13 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                 onClick={() => setIsAddAreaOpen(false)}
                 className="px-3 py-1.5 rounded text-xs font-semibold text-slate-400 hover:text-slate-200"
               >
-                Abbrechen
+                {t('common.cancel')}
               </button>
               <button
                 type="submit"
                 className="px-4 py-1.5 rounded text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white shadow"
               >
-                Bereich erstellen
+                {t('topology.createAreaBtn')}
               </button>
             </div>
           </form>
@@ -1538,7 +1544,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
                 <Network className="w-4 h-4 text-sky-400" />
-                Neue KNX Linie anlegen
+                {t('topology.createLineTitle')}
               </h3>
               <button
                 type="button"
@@ -1551,7 +1557,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block text-slate-300 font-medium mb-1">Bereich</label>
+                <label className="block text-slate-300 font-medium mb-1">{t('topology.areaLabel')}</label>
                 <select
                   value={addLineAreaId}
                   onChange={(e) => setAddLineAreaId(e.target.value)}
@@ -1560,14 +1566,14 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                 >
                   {topology?.areas.map((a) => (
                     <option key={a.id} value={a.id}>
-                      {a.name} (Bereich {a.area_number})
+                      {t('topology.areaOptionLabel', { name: a.name, number: a.area_number })}
                     </option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="block text-slate-300 font-medium mb-1">Liniennummer (0..15)</label>
+                <label className="block text-slate-300 font-medium mb-1">{t('topology.lineNumberLabel')}</label>
                 <input
                   type="number"
                   min="0"
@@ -1578,12 +1584,12 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                   required
                 />
                 <span className="text-[10px] text-slate-500">
-                  Linie 0 ist die Hauptlinie des Bereichs. 1 bis 15 sind Sublinien.
+                  {t('topology.lineNumberHint')}
                 </span>
               </div>
 
               <div>
-                <label className="block text-slate-300 font-medium mb-1">Name der Linie</label>
+                <label className="block text-slate-300 font-medium mb-1">{t('topology.lineNameLabel')}</label>
                 <input
                   type="text"
                   value={newLineName}
@@ -1594,15 +1600,15 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
               </div>
 
               <div>
-                <label className="block text-slate-300 font-medium mb-1">Übertragungsmedium</label>
+                <label className="block text-slate-300 font-medium mb-1">{t('topology.mediumTypeLabel')}</label>
                 <select
                   value={newLineMedium}
                   onChange={(e) => setNewLineMedium(e.target.value as KnxMediumType)}
                   className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-amber-500"
                 >
-                  <option value="Tp">TP (Twisted Pair)</option>
-                  <option value="Ip">IP (KNXnet/IP)</option>
-                  <option value="Rf">RF (Funk)</option>
+                  <option value="Tp">{t('topology.mediumTpShort')}</option>
+                  <option value="Ip">{t('topology.mediumIpShort')}</option>
+                  <option value="Rf">{t('topology.mediumRfShort')}</option>
                 </select>
               </div>
             </div>
@@ -1613,13 +1619,13 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                 onClick={() => setIsAddLineOpen(false)}
                 className="px-3 py-1.5 rounded text-xs font-semibold text-slate-400 hover:text-slate-200"
               >
-                Abbrechen
+                {t('common.cancel')}
               </button>
               <button
                 type="submit"
                 className="px-4 py-1.5 rounded text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow"
               >
-                Linie erstellen
+                {t('topology.createLineBtn')}
               </button>
             </div>
           </form>
@@ -1633,7 +1639,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
                 <ArrowRight className="w-4 h-4 text-amber-400" />
-                Gerät auf andere KNX Linie verschieben
+                {t('topology.moveDeviceTitle')}
               </h3>
               <button
                 type="button"
@@ -1646,12 +1652,11 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
 
             <div className="space-y-3 text-xs">
               <p className="text-slate-300">
-                Wähle die Ziellinie aus. Das Gerät erhält automatisch die nächste freie physikalische Adresse auf
-                dieser Linie.
+                {t('topology.moveDeviceDesc')}
               </p>
 
               <div>
-                <label className="block text-slate-300 font-medium mb-1">Ziellinie</label>
+                <label className="block text-slate-300 font-medium mb-1">{t('topology.targetLineLabel')}</label>
                 <select
                   value={targetLineAddress}
                   onChange={(e) => setTargetLineAddress(e.target.value)}
@@ -1674,7 +1679,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                 onClick={() => setMovingDeviceId(null)}
                 className="px-3 py-1.5 rounded text-xs font-semibold text-slate-400 hover:text-slate-200"
               >
-                Abbrechen
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -1682,7 +1687,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                 disabled={isMoving}
                 className="px-4 py-1.5 rounded text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white shadow disabled:opacity-50"
               >
-                {isMoving ? 'Verschiebe...' : 'Auf Linie verschieben'}
+                {isMoving ? t('topology.movingBtn') : t('topology.moveDeviceBtn')}
               </button>
             </div>
           </div>
@@ -1703,17 +1708,19 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-slate-100 flex items-center gap-2">
-                    Linienkoppler Live-Audit: {auditResult.coupler_address}
+                    {t('topology.auditModalTitle', { address: auditResult.coupler_address })}
                     <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-semibold border ${
                       auditResult.is_synchronized
                         ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
                         : 'bg-amber-500/10 text-amber-400 border-amber-500/20'
                     }`}>
-                      {auditResult.is_synchronized ? '100% Synchron' : `${auditResult.discrepancy_count} Diskrepanzen`}
+                      {auditResult.is_synchronized
+                        ? t('topology.auditSyncedBadge')
+                        : t('topology.auditDiscrepanciesBadge', { count: auditResult.discrepancy_count })}
                     </span>
                   </h3>
                   <p className="text-xs text-slate-400">
-                    Bitgenauer 8.192-Byte Abgleich zwischen KNX-Bus Hardware und Projektierung für {auditResult.line_name}
+                    {t('topology.auditModalDesc', { lineName: auditResult.line_name })}
                   </p>
                 </div>
               </div>
@@ -1741,7 +1748,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                 <div>
                   <div className="font-semibold text-sm">{auditResult.message}</div>
                   <div className="text-[11px] text-slate-400 mt-1">
-                    Geprüft: 65.536 KNX Gruppenadressen (8.192 Bytes Bitmap). Übereinstimmende Bits: {auditResult.matching_bits_count}.
+                    {t('topology.auditCheckedBitsDesc', { count: auditResult.matching_bits_count })}
                   </div>
                 </div>
               </div>
@@ -1751,7 +1758,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                 <div className="space-y-2">
                   <div className="font-bold text-rose-400 flex items-center gap-1.5 uppercase tracking-wider text-[11px]">
                     <AlertCircle className="w-4 h-4 text-rose-400" />
-                    <span>Kritisch: Fälschlicherweise blockierte Gruppenadressen ({auditResult.unexpectedly_blocked_gas.length})</span>
+                    <span>{t('topology.auditBlockedTitle', { count: auditResult.unexpectedly_blocked_gas.length })}</span>
                   </div>
                   <div className="border border-rose-950/80 rounded-xl overflow-hidden divide-y divide-rose-950/60 bg-rose-950/20">
                     {auditResult.unexpectedly_blocked_gas.map((d) => (
@@ -1760,7 +1767,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                           <span className="font-mono font-bold bg-rose-900/60 text-rose-200 px-2 py-0.5 rounded border border-rose-700/60">
                             {d.ga_address}
                           </span>
-                          <span className="text-slate-200 font-medium">{d.ga_name || 'Unbenannte GA'}</span>
+                          <span className="text-slate-200 font-medium">{d.ga_name || t('topology.unnamedGa')}</span>
                         </div>
                         <span className="text-rose-300 italic">{d.message}</span>
                       </div>
@@ -1774,7 +1781,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                 <div className="space-y-2">
                   <div className="font-bold text-amber-400 flex items-center gap-1.5 uppercase tracking-wider text-[11px]">
                     <ShieldAlert className="w-4 h-4 text-amber-400" />
-                    <span>Warnung: Unerwartet durchgelassene Gruppenadressen ({auditResult.unexpectedly_forwarded_gas.length})</span>
+                    <span>{t('topology.auditForwardedTitle', { count: auditResult.unexpectedly_forwarded_gas.length })}</span>
                   </div>
                   <div className="border border-amber-950/80 rounded-xl overflow-hidden divide-y divide-amber-950/60 bg-amber-950/20">
                     {auditResult.unexpectedly_forwarded_gas.map((d) => (
@@ -1783,7 +1790,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                           <span className="font-mono font-bold bg-amber-900/60 text-amber-200 px-2 py-0.5 rounded border border-amber-700/60">
                             {d.ga_address}
                           </span>
-                          <span className="text-slate-200 font-medium">{d.ga_name || 'Freie GA'}</span>
+                          <span className="text-slate-200 font-medium">{d.ga_name || t('topology.freeGa')}</span>
                         </div>
                         <span className="text-amber-300 italic">{d.message}</span>
                       </div>
@@ -1796,7 +1803,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
             {/* Modal Footer */}
             <div className="px-6 py-3 border-t border-slate-800 bg-slate-900/90 flex items-center justify-between shrink-0">
               <span className="text-[11px] text-slate-400">
-                {auditResult.discrepancy_count > 0 ? 'Abweichungen können durch Flashen der Projekt-Filtertabelle korrigiert werden.' : 'Alles in bester Ordnung.'}
+                {auditResult.discrepancy_count > 0 ? t('topology.auditDiscrepancyHint') : t('topology.auditAllOk')}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -1804,7 +1811,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                   onClick={() => setIsAuditModalOpen(false)}
                   className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors"
                 >
-                  Schließen
+                  {t('common.close')}
                 </button>
                 {auditResult.discrepancy_count > 0 && (
                   <button
@@ -1816,7 +1823,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white shadow-md transition-colors"
                   >
                     <Zap className="w-3.5 h-3.5 text-amber-200" />
-                    <span>Jetzt Soll-Filtertabelle flashen</span>
+                    <span>{t('topology.flashTargetFilterBtn')}</span>
                   </button>
                 )}
               </div>

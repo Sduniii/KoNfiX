@@ -14,6 +14,7 @@ import {
   parseKnxCertificateQr,
   KnxCertificateQrResult,
 } from '../../utils/knxQrParser'
+import { useTranslation } from '../../i18n/I18nContext'
 
 interface KnxQrScannerProps {
   isOpen: boolean
@@ -26,6 +27,7 @@ export const KnxQrScanner: React.FC<KnxQrScannerProps> = ({
   onClose,
   onDetected,
 }) => {
+  const { t } = useTranslation()
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -68,7 +70,7 @@ export const KnxQrScanner: React.FC<KnxQrScannerProps> = ({
     const start = async () => {
       try {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          throw new Error('Kamera-Zugriff wird von diesem Browser nicht unterstützt.')
+          throw new Error(t('security.errCameraUnsupported'))
         }
 
         const newStream = await navigator.mediaDevices.getUserMedia({
@@ -98,8 +100,8 @@ export const KnxQrScanner: React.FC<KnxQrScannerProps> = ({
         console.warn('Camera access failed:', err)
         setError(
           err.name === 'NotAllowedError'
-            ? 'Kamerazugriff wurde im Browser verweigert. Bitte Berechtigung erteilen.'
-            : err.message || 'Kamera konnte nicht initialisiert werden.'
+            ? t('security.errCameraDenied')
+            : err.message || t('security.errCameraInit')
         )
         setIsScanning(false)
       }
@@ -213,10 +215,10 @@ export const KnxQrScanner: React.FC<KnxQrScannerProps> = ({
                 onClose()
               }, 600)
             } else {
-              setError(`QR-Code erkannt, aber kein gültiges KNX-Zertifikat gefunden: "${qrText}"`)
+              setError(t('security.errQrNotKnxCert', { text: qrText }))
             }
           } else {
-            setError('Kein QR-Code im hochgeladenen Bild gefunden.')
+            setError(t('security.errQrNotFoundInImage'))
           }
         }
       }
@@ -235,7 +237,7 @@ export const KnxQrScanner: React.FC<KnxQrScannerProps> = ({
           <div className="flex items-center gap-2">
             <Camera className="w-4 h-4 text-emerald-400" />
             <h4 className="text-xs font-bold text-slate-100 uppercase tracking-wide">
-              KNX Data Secure QR-Scanner
+              {t('security.qrScannerTitle')}
             </h4>
           </div>
           <button
@@ -278,7 +280,7 @@ export const KnxQrScanner: React.FC<KnxQrScannerProps> = ({
               <div className="w-14 h-14 rounded-full bg-emerald-500/20 border-2 border-emerald-400 flex items-center justify-center text-emerald-400 mb-3 shadow-lg shadow-emerald-500/30">
                 <CheckCircle2 className="w-8 h-8" />
               </div>
-              <h5 className="text-sm font-bold text-slate-100">Gerätezertifikat erkannt!</h5>
+              <h5 className="text-sm font-bold text-slate-100">{t('security.qrCertDetectedTitle')}</h5>
               {successResult.serialNumber && (
                 <div className="text-xs font-mono text-emerald-300 mt-1">
                   SN: {successResult.serialNumber}
@@ -297,7 +299,7 @@ export const KnxQrScanner: React.FC<KnxQrScannerProps> = ({
             <button
               onClick={handleToggleFacingMode}
               className="p-2 rounded-xl bg-slate-900/80 hover:bg-slate-900 border border-slate-700 text-slate-300 hover:text-white shadow-lg backdrop-blur-sm transition-colors"
-              title="Kamera wechseln"
+              title={t('security.qrSwitchCameraTooltip')}
             >
               <FlipHorizontal className="w-4 h-4" />
             </button>
@@ -313,7 +315,7 @@ export const KnxQrScanner: React.FC<KnxQrScannerProps> = ({
             </div>
           ) : (
             <p className="text-xs text-slate-400 text-center">
-              Halte den QR-Code des Geräteaufklebers vor die Kamera. Seriennummer und FDSK werden automatisch übernommen.
+              {t('security.qrScanHint')}
             </p>
           )}
 
@@ -332,7 +334,7 @@ export const KnxQrScanner: React.FC<KnxQrScannerProps> = ({
               className="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
             >
               <Upload className="w-3.5 h-3.5 text-amber-400" />
-              <span>Foto / Bilddatei hochladen</span>
+              <span>{t('security.qrUploadPhotoBtn')}</span>
             </button>
           </div>
         </div>

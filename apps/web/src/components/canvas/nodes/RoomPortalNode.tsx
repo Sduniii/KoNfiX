@@ -1,6 +1,7 @@
 import React, { memo } from 'react'
 import { Handle, Position } from '@xyflow/react'
 import { MapPin, ExternalLink, ArrowRight, ArrowLeft } from 'lucide-react'
+import { useTranslation } from '../../../i18n'
 
 export interface RoomPortalData {
   portalId: string
@@ -27,6 +28,7 @@ interface RoomPortalNodeProps {
 }
 
 export const RoomPortalNodeComponent: React.FC<RoomPortalNodeProps> = ({ id, data, selected }) => {
+  const { t } = useTranslation()
   const {
     direction,
     targetRoomId,
@@ -75,7 +77,7 @@ export const RoomPortalNodeComponent: React.FC<RoomPortalNodeProps> = ({ id, dat
             {isIncoming ? <ArrowRight className="w-3.5 h-3.5" /> : <ExternalLink className="w-3.5 h-3.5" />}
           </div>
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
-            {isIncoming ? 'Aus Raum' : 'Nach Raum'}
+            {isIncoming ? t('nodes.roomPortal.fromRoom') : t('nodes.roomPortal.toRoom')}
           </span>
         </div>
 
@@ -87,7 +89,7 @@ export const RoomPortalNodeComponent: React.FC<RoomPortalNodeProps> = ({ id, dat
             onNavigateToRoom?.(targetRoomId, targetDeviceId || targetChannelName)
           }}
           className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/80 hover:border-indigo-500/60 transition-all cursor-pointer ml-1.5"
-          title={`Zu Raum '${targetRoomName}' springen`}
+          title={t('nodes.roomPortal.jumpToRoomTooltip', { room: targetRoomName })}
         >
           <MapPin className="w-2.5 h-2.5 text-rose-400 shrink-0" />
           <span className="truncate max-w-[85px]">{targetRoomName}</span>
@@ -99,8 +101,8 @@ export const RoomPortalNodeComponent: React.FC<RoomPortalNodeProps> = ({ id, dat
       <div className="p-2.5 flex flex-col gap-1.5">
         <div className="flex items-start justify-between gap-1.5">
           <div className="min-w-0 flex-1">
-            <div className="text-xs font-semibold text-slate-100 truncate" title={targetDeviceName || 'Externes Gerät'}>
-              {targetDeviceName || 'Externes Gerät'}
+            <div className="text-xs font-semibold text-slate-100 truncate" title={targetDeviceName || t('nodes.roomPortal.externalDeviceFallback')}>
+              {targetDeviceName || t('nodes.roomPortal.externalDeviceFallback')}
             </div>
             {(targetChannelName || targetPinName) && (
               <div className="text-[11px] text-slate-300 font-medium truncate flex items-center gap-1 mt-0.5">
@@ -121,7 +123,7 @@ export const RoomPortalNodeComponent: React.FC<RoomPortalNodeProps> = ({ id, dat
           <div className="flex items-center justify-between text-[10px] bg-slate-950/80 px-2 py-1 rounded border border-slate-800/80 font-mono">
             <span className="text-amber-400 font-bold">{gaAddress}</span>
             <span className="text-slate-400 truncate max-w-[110px] text-[9px] font-sans">
-              {gaName || dpt || 'KNX Signal'}
+              {gaName || dpt || t('nodes.roomPortal.knxSignalFallback')}
             </span>
           </div>
         )}

@@ -15,8 +15,9 @@ import {
   ReactFlowProvider,
   useStore,
   ConnectionLineType,
+  SelectionMode,
 } from '@xyflow/react'
-import { Wand2, Maximize2, Grid3X3, Map as MapIcon, Zap } from 'lucide-react'
+import { Wand2, Maximize2, Grid3X3, Map as MapIcon, Zap, Spline, GitBranch, MousePointer2, Hand } from 'lucide-react'
 import { useTranslation } from '../../i18n/I18nContext'
 import { Project, GroupAddress } from '../../types/knx'
 import { LightBlockNode } from './nodes/LightBlockNode'
@@ -110,9 +111,13 @@ const getTierIndex = (zoom: number): number => {
 }
 
 /**
- * Reaktive Zoom- und Snap-Anzeige in der Canvas-Kopfzeile
+ * Reaktive Zoom- und Snap-Anzeige in der Canvas-Kopfzeile (klickbar zum Umschalten von Raster-Fang)
  */
-const CanvasZoomSnapIndicator: React.FC = React.memo(() => {
+const CanvasZoomSnapIndicator: React.FC<{
+  snapActive: boolean
+  altHeld: boolean
+  onToggleSnap: () => void
+}> = React.memo(({ snapActive, altHeld, onToggleSnap }) => {
   const { t } = useTranslation()
   const zoom = useStore((state) => state.transform[2])
   const tierIndex = getTierIndex(zoom)
@@ -120,19 +125,27 @@ const CanvasZoomSnapIndicator: React.FC = React.memo(() => {
   const zoomPct = Math.round(zoom * 100)
 
   return (
-    <div
-      className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-900/90 text-slate-300 border border-slate-800 shadow-lg shadow-black/60 select-none backdrop-blur whitespace-nowrap"
-      title={`${t('canvas.gridPattern')}: ${tier.gap}px, ${t('canvas.snap')} ${tier.snap}px (${zoomPct}%)`}
+    <button
+      type="button"
+      onClick={onToggleSnap}
+      className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border shadow-lg shadow-black/60 select-none backdrop-blur whitespace-nowrap transition-colors cursor-pointer ${
+        snapActive
+          ? 'bg-sky-500/15 text-sky-200 border-sky-500/50 hover:bg-sky-500/25'
+          : 'bg-slate-900/90 text-slate-300 border-slate-800 hover:bg-slate-800'
+      }`}
+      title={`${t('canvas.gridPattern')}: ${tier.gap}px · ${snapActive ? t('canvas.snap16PxActive') : t('canvas.freeDragHint')} (${zoomPct}%)`}
     >
-      <Grid3X3 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+      <Grid3X3 className={`w-3.5 h-3.5 shrink-0 ${snapActive ? 'text-sky-300' : 'text-sky-400'}`} />
       <span>
-        <strong className="text-white font-mono">{tier.gap}px</strong> Raster
+        <strong className="text-white font-mono">{tier.gap}px</strong> {t('canvas.gridLabel')}
       </span>
       <span className="text-slate-600">·</span>
-      <span className="text-slate-400 font-mono">Fang {tier.snap}px</span>
+      <span className={`font-mono ${snapActive ? 'text-sky-300 font-semibold' : 'text-slate-400'}`}>
+        {snapActive ? (altHeld ? t('canvas.altSnap16Px') : t('canvas.snap16PxShort')) : t('canvas.freeShort')}
+      </span>
       <span className="text-slate-600">·</span>
       <span className="font-mono text-slate-300">{zoomPct}%</span>
-    </div>
+    </button>
   )
 })
 
@@ -169,12 +182,85 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
   const { t } = useTranslation()
   const [reactFlowInstance, setReactFlowInstance] = React.useState<any>(null)
   const [showMiniMap, setShowMiniMap] = React.useState<boolean>(false)
+  const [edgeRoutingMode, setEdgeRoutingMode] = React.useState<'bezier' | 'orthogonal'>(() => {
+    try {
+      return localStorage.getItem('konfix_edge_routing') === 'orthogonal' ? 'orthogonal' : 'bezier'
+    } catch {
+      return 'bezier'
+    }
+  })
+  const [interactionMode, setInteractionMode] = React.useState<'select' | 'pan'>(() => {
+    try {
+      return localStorage.getItem('konfix_canvas_tool') === 'pan' ? 'pan' : 'select'
+    } catch {
+      return 'select'
+    }
+  })
+  const [snapEnabled, setSnapEnabled] = React.useState<boolean>(false)
+  const [altHeld, setAltHeld] = React.useState<boolean>(false)
+  const [spaceHeld, setSpaceHeld] = React.useState<boolean>(false)
+  const [selectedNodeIds, setSelectedNodeIds] = React.useState<Set<string>>(() =>
+    selectedBlockId ? new Set([selectedBlockId]) : new Set()
+  )
+  const lastExternalSelectedRef = React.useRef<string | null>(selectedBlockId)
   const nodesInitialized = useNodesInitialized()
 
-  // Zoom-abhängige dynamische Raster- & Fang-Stufe (re-rendert nur wenn Stufe wechselt!)
+  React.useEffect(() => {
+    const isEditable = (target: EventTarget | null) => {
+      const el = target as HTMLElement | null
+      if (!el) return false
+      const tag = el.tagName
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Alt') setAltHeld(true)
+      if (e.code === 'Space' && !isEditable(e.target)) {
+        e.preventDefault()
+        setSpaceHeld(true)
+      }
+    }
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Alt') setAltHeld(false)
+      if (e.code === 'Space') setSpaceHeld(false)
+    }
+    const onBlur = () => {
+      setAltHeld(false)
+      setSpaceHeld(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
+    }
+  }, [])
+
+  const setCanvasTool = useCallback((mode: 'select' | 'pan') => {
+    setInteractionMode(mode)
+    try {
+      localStorage.setItem('konfix_canvas_tool', mode)
+    } catch {}
+  }, [])
+
+  const toggleEdgeRoutingMode = useCallback(() => {
+    setEdgeRoutingMode((prev) => {
+      const next = prev === 'bezier' ? 'orthogonal' : 'bezier'
+      try {
+        localStorage.setItem('konfix_edge_routing', next)
+      } catch {}
+      return next
+    })
+  }, [])
+
+  const effectiveSnap = snapEnabled || altHeld
+  const isPanMode = interactionMode === 'pan' || spaceHeld
+
+  // Zoom-abhängige Raster-Optik; Draggen bleibt standardmäßig frei (16px Fang per Toggle oder Alt)
   const tierIndex = useStore((state) => getTierIndex(state.transform[2]))
   const tier = ZOOM_TIERS[tierIndex]
-  const snapGrid = useMemo<[number, number]>(() => [tier.snap, tier.snap], [tier.snap])
+  const snapGrid = useMemo<[number, number]>(() => [16, 16], [])
 
   // Persistent portal positions (synced with parent view state and localStorage fallback)
   const [localPortalPositions, setLocalPortalPositions] = React.useState<Record<string, { x: number; y: number }>>(() => {
@@ -330,6 +416,60 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
     [projectLookups]
   )
 
+  const pinSortYByDevice = useMemo(() => {
+    const nodeYMap = new Map<string, number>()
+    project.blocks.forEach((b) => nodeYMap.set(b.id, b.position?.y ?? 0))
+    project.devices.forEach((d) => {
+      if (d.position) nodeYMap.set(d.id, d.position.y)
+      d.channels.forEach((ch) => {
+        if (ch.position) nodeYMap.set(ch.id, ch.position.y)
+      })
+    })
+    Object.entries(portalPositions).forEach(([id, pos]) => nodeYMap.set(id, pos.y))
+
+    const acc = new Map<string, Map<string, { sum: number; count: number }>>()
+    const addHint = (devId: string, key: string, y: number) => {
+      let inner = acc.get(devId)
+      if (!inner) {
+        inner = new Map()
+        acc.set(devId, inner)
+      }
+      const prev = inner.get(key)
+      if (prev) {
+        prev.sum += y
+        prev.count += 1
+      } else {
+        inner.set(key, { sum: y, count: 1 })
+      }
+    }
+
+    const { deviceById } = projectLookups
+    project.connections.forEach((conn) => {
+      if (deviceById.has(conn.from_node_id)) {
+        const y = nodeYMap.get(`portal-out-${conn.id}`) ?? nodeYMap.get(conn.to_node_id)
+        if (y !== undefined) {
+          addHint(conn.from_node_id, `out:${conn.from_pin}`, y)
+        }
+      }
+      if (deviceById.has(conn.to_node_id)) {
+        const y = nodeYMap.get(`portal-in-${conn.id}`) ?? nodeYMap.get(conn.from_node_id)
+        if (y !== undefined) {
+          addHint(conn.to_node_id, `in:${conn.to_pin}`, y)
+        }
+      }
+    })
+
+    const out = new Map<string, Record<string, number>>()
+    acc.forEach((inner, devId) => {
+      const rec: Record<string, number> = {}
+      inner.forEach((v, k) => {
+        rec[k] = v.sum / v.count
+      })
+      out.set(devId, rec)
+    })
+    return out
+  }, [project.connections, project.blocks, project.devices, portalPositions, projectLookups])
+
   // Transform project.blocks, placed channels, and devices into ReactFlow Nodes
   const initialNodes: Node[] = useMemo(() => {
     const nodes: Node[] = []
@@ -420,6 +560,7 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
           device: dev,
           groupAddresses: project.group_addresses,
           isSimulating,
+          pinSortY: pinSortYByDevice.get(dev.id),
           onAction: (pin: string, value: any) => onBlockAction(dev.id, pin, value),
           onOpenSettings: (d: KnxDevice) => onOpenDeviceSettings?.(d),
           onRemove: (devId: string) => onRemoveDeviceFromCanvas?.(devId),
@@ -558,9 +699,10 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
     getGaForConn,
     onNavigateToRoom,
     portalPositions,
+    pinSortYByDevice,
   ])
 
-  // Build edges from project.connections with Custom KnxWireEdge
+  // Build edges from project.connections with Custom KnxWireEdge (inkl. Routing-Modus & Fokus-State)
   const initialEdges: Edge[] = useMemo(() => {
     const { deviceById } = projectLookups
     const nodeIds = new Set(initialNodes.map((n) => n.id))
@@ -628,6 +770,22 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
 
       const ga = getGaForConn(conn)
       const suffixName = ga?.name ? ga.name.split(' - ').pop() : undefined
+      const activeIds =
+        selectedNodeIds.size > 0
+          ? selectedNodeIds
+          : selectedBlockId
+          ? new Set([selectedBlockId])
+          : null
+      const isOut = Boolean(activeIds?.has(sourceId))
+      const isIn = Boolean(activeIds?.has(targetId))
+      const focusState: 'normal' | 'incoming' | 'outgoing' | 'dimmed' = !activeIds
+        ? 'normal'
+        : isOut
+        ? 'outgoing'
+        : isIn
+        ? 'incoming'
+        : 'dimmed'
+      const isFocusedEdge = focusState === 'incoming' || focusState === 'outgoing'
 
       return [
         {
@@ -638,10 +796,13 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
           target: targetId,
           targetHandle: targetHandle,
           animated: isSimulating,
+          zIndex: isFocusedEdge ? 1000 : 0,
           data: {
             gaAddress: ga?.address,
             gaName: suffixName,
             dpt: ga?.dpt ? `DPT ${ga.dpt}` : undefined,
+            routingMode: edgeRoutingMode,
+            focusState,
             onDelete: (edgeId: string) => {
               onDeleteConnection?.(edgeId)
             },
@@ -656,7 +817,26 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
     isSimulating,
     getGaForConn,
     onDeleteConnection,
+    selectedBlockId,
+    selectedNodeIds,
+    edgeRoutingMode,
   ])
+
+  const connectedNodeIds = useMemo(() => {
+    const activeIds =
+      selectedNodeIds.size > 0
+        ? selectedNodeIds
+        : selectedBlockId
+        ? new Set([selectedBlockId])
+        : null
+    if (!activeIds) return null
+    const set = new Set<string>(activeIds)
+    initialEdges.forEach((e) => {
+      if (activeIds.has(e.source)) set.add(e.target)
+      if (activeIds.has(e.target)) set.add(e.source)
+    })
+    return set
+  }, [initialEdges, selectedBlockId, selectedNodeIds])
 
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes)
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges)
@@ -698,11 +878,11 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
           nextPos = initNode.position
         }
 
-        const isSelected = selectedBlockId === initNode.id
+        const nextOpacity = connectedNodeIds ? (connectedNodeIds.has(initNode.id) ? 1 : 0.45) : 1
 
-        // Compare position, selection and data
+        // Preserve curr.selected so React Flow multi-selection (box/Ctrl/Shift) stays intact
         const posChanged = curr.position.x !== nextPos.x || curr.position.y !== nextPos.y
-        const selChanged = curr.selected !== isSelected
+        const opacityChanged = (curr.style?.opacity ?? 1) !== nextOpacity
 
         // Shallow comparison of data properties
         const currData = curr.data as Record<string, any>
@@ -711,9 +891,10 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
           currData.isSimulating !== initData.isSimulating ||
           currData.block?.state !== initData.block?.state ||
           currData.groupAddresses !== initData.groupAddresses ||
-          currData.device !== initData.device
+          currData.device !== initData.device ||
+          currData.pinSortY !== initData.pinSortY
 
-        if (!posChanged && !selChanged && !dataChanged) {
+        if (!posChanged && !opacityChanged && !dataChanged) {
           return curr // Reuse unchanged node reference!
         }
 
@@ -721,7 +902,10 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
         return {
           ...curr,
           position: nextPos,
-          selected: isSelected,
+          style:
+            nextOpacity === 1 && curr.style?.opacity === undefined
+              ? curr.style
+              : { ...curr.style, opacity: nextOpacity, transition: 'opacity 150ms ease' },
           data: initNode.data,
         }
       })
@@ -731,7 +915,53 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
       }
       return nextNodes
     })
-  }, [initialNodes, portalPositions, selectedBlockId, selectedRoomId, project?.name, setNodes])
+  }, [initialNodes, portalPositions, selectedRoomId, project?.name, connectedNodeIds, setNodes])
+
+  // Sync external selection changes (e.g. clicking an item in LeftSidebar) into React Flow
+  React.useEffect(() => {
+    if (selectedBlockId === lastExternalSelectedRef.current) return
+    lastExternalSelectedRef.current = selectedBlockId
+    const nextSet = selectedBlockId ? new Set([selectedBlockId]) : new Set<string>()
+    setSelectedNodeIds(nextSet)
+    setNodes((curr) =>
+      curr.map((n) => {
+        const shouldSelect = nextSet.has(n.id)
+        return Boolean(n.selected) === shouldSelect ? n : { ...n, selected: shouldSelect }
+      })
+    )
+  }, [selectedBlockId, setNodes])
+
+  const handleSelectionChange = useCallback(
+    ({ nodes: selNodes }: { nodes: Node[] }) => {
+      const nextSet = new Set(selNodes.map((n) => n.id))
+      setSelectedNodeIds((prev) => {
+        if (prev.size === nextSet.size && [...prev].every((id) => nextSet.has(id))) {
+          return prev
+        }
+        return nextSet
+      })
+      if (selNodes.length === 0) {
+        if (lastExternalSelectedRef.current !== null) {
+          lastExternalSelectedRef.current = null
+          onSelectBlock(null)
+        }
+      } else if (selNodes.length === 1) {
+        const onlyId = selNodes[0].id
+        if (lastExternalSelectedRef.current !== onlyId) {
+          lastExternalSelectedRef.current = onlyId
+          onSelectBlock(onlyId)
+        }
+      } else {
+        // Multi-select: keep inspector on an already selected member or first node
+        const firstId = selNodes[0].id
+        if (!lastExternalSelectedRef.current || !nextSet.has(lastExternalSelectedRef.current)) {
+          lastExternalSelectedRef.current = firstId
+          onSelectBlock(firstId)
+        }
+      }
+    },
+    [onSelectBlock]
+  )
 
   React.useEffect(() => {
     setEdges((currentEdges) => {
@@ -746,11 +976,16 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
           hasChanges = true
           return initEdge
         }
+        const currData = curr.data as Record<string, any> | undefined
+        const initData = initEdge.data as Record<string, any> | undefined
         if (
           curr.source === initEdge.source &&
           curr.target === initEdge.target &&
           curr.animated === initEdge.animated &&
-          (curr.data as any)?.gaAddress === (initEdge.data as any)?.gaAddress
+          curr.zIndex === initEdge.zIndex &&
+          currData?.gaAddress === initData?.gaAddress &&
+          currData?.routingMode === initData?.routingMode &&
+          currData?.focusState === initData?.focusState
         ) {
           return curr // Reuse unchanged edge reference!
         }
@@ -839,19 +1074,38 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
     [isSimulating, onAddConnection, setEdges]
   )
 
-  // Dragging nodes (Blocks, Channels, Devices, and Portals!)
+  // Dragging single or multi-selected nodes (Blocks, Channels, Devices, and Portals!)
   const onNodeDragStop = useCallback(
-    (_: any, node: Node) => {
-      const rx = Math.round(node.position.x)
-      const ry = Math.round(node.position.y)
-      if (node.type === 'roomPortal' || node.id.startsWith('portal-')) {
-        const next = { ...portalPositions, [node.id]: { x: rx, y: ry } }
-        handleUpdatePortals(next)
-        return
+    (_: any, node: Node, draggedNodes?: Node[]) => {
+      const movedList = draggedNodes && draggedNodes.length > 0 ? draggedNodes : [node]
+      const seen = new Set<string>()
+      const portalUpdates: Record<string, { x: number; y: number }> = {}
+      let hasPortalUpdate = false
+      const normalUpdates: { id: string; x: number; y: number }[] = []
+
+      for (const n of movedList) {
+        if (seen.has(n.id)) continue
+        seen.add(n.id)
+        const rx = Math.round(n.position.x)
+        const ry = Math.round(n.position.y)
+        if (n.type === 'roomPortal' || n.id.startsWith('portal-')) {
+          portalUpdates[n.id] = { x: rx, y: ry }
+          hasPortalUpdate = true
+        } else {
+          normalUpdates.push({ id: n.id, x: rx, y: ry })
+        }
       }
-      onUpdateNodePosition?.(node.id, rx, ry)
+
+      if (hasPortalUpdate) {
+        handleUpdatePortals({ ...portalPositions, ...portalUpdates })
+      }
+      if (normalUpdates.length === 1) {
+        onUpdateNodePosition?.(normalUpdates[0].id, normalUpdates[0].x, normalUpdates[0].y)
+      } else if (normalUpdates.length > 1) {
+        onUpdateNodesPositions?.(normalUpdates)
+      }
     },
-    [portalPositions, handleUpdatePortals, onUpdateNodePosition]
+    [portalPositions, handleUpdatePortals, onUpdateNodePosition, onUpdateNodesPositions]
   )
 
   // Handle deletions triggered by keyboard (Entf / Delete / Backspace)
@@ -1435,7 +1689,7 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
 
   return (
     <div
-      className="w-full h-full bg-slate-950 relative"
+      className={`w-full h-full bg-slate-950 relative ${spaceHeld ? 'cursor-grab' : ''}`}
       onDragOver={onDragOver}
       onDrop={onDrop}
     >
@@ -1454,32 +1708,98 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
         deleteKeyCode={['Backspace', 'Delete']}
         edgesFocusable={true}
         nodesFocusable={true}
+        selectionOnDrag={!isPanMode}
+        selectionMode={SelectionMode.Partial}
+        panOnDrag={isPanMode ? true : [1]}
+        multiSelectionKeyCode={['Meta', 'Control', 'Shift']}
+        onSelectionChange={handleSelectionChange}
         onInit={setReactFlowInstance}
-        onNodeClick={(_, node) => {
-          onSelectBlock(node.id)
+        onNodeClick={(e, node) => {
+          if (!e.ctrlKey && !e.metaKey && !e.shiftKey) {
+            lastExternalSelectedRef.current = node.id
+            onSelectBlock(node.id)
+          }
         }}
-        onPaneClick={() => onSelectBlock(null)}
+        onPaneClick={() => {
+          lastExternalSelectedRef.current = null
+          setSelectedNodeIds(new Set())
+          onSelectBlock(null)
+        }}
         onNodeDragStop={onNodeDragStop}
         onMoveEnd={(_, vp) => {
           onViewportChange?.(vp)
         }}
         fitView
         fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
-        minZoom={0.2}
-        maxZoom={2}
+        minZoom={0.15}
+        maxZoom={2.5}
         onlyRenderVisibleElements={hasInitialFit && nodes.length > 12}
         elevateNodesOnSelect={false}
-        snapToGrid={true}
+        elevateEdgesOnSelect={true}
+        snapToGrid={effectiveSnap}
         snapGrid={snapGrid}
-        connectionRadius={28}
-        connectionLineType={ConnectionLineType.SmoothStep}
+        connectionRadius={32}
+        connectionLineType={edgeRoutingMode === 'bezier' ? ConnectionLineType.Bezier : ConnectionLineType.SmoothStep}
         defaultEdgeOptions={{ type: 'knxWire' }}
         proOptions={{ hideAttribution: true }}
       >
         <Background color="#334155" gap={tier.gap} size={tier.dotSize} />
         <Controls />
         <Panel position="top-right" className="flex items-center gap-1.5 sm:gap-2 m-2 sm:m-3">
-          <CanvasZoomSnapIndicator />
+          <div className="flex items-center rounded-lg bg-slate-900/90 border border-slate-800 shadow-lg shadow-black/60 backdrop-blur p-0.5">
+            <button
+              type="button"
+              onClick={() => setCanvasTool('select')}
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                !isPanMode
+                  ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+                  : 'text-slate-400 hover:text-slate-200 border border-transparent'
+              }`}
+              title={t('canvas.selectToolTitle')}
+            >
+              <MousePointer2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setCanvasTool('pan')}
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                isPanMode
+                  ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+                  : 'text-slate-400 hover:text-slate-200 border border-transparent'
+              }`}
+              title={t('canvas.panToolTitle')}
+            >
+              <Hand className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <CanvasZoomSnapIndicator
+            snapActive={effectiveSnap}
+            altHeld={altHeld}
+            onToggleSnap={() => setSnapEnabled((prev) => !prev)}
+          />
+          <button
+            type="button"
+            onClick={toggleEdgeRoutingMode}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border shadow-lg shadow-black/60 backdrop-blur transition-all active:scale-95 cursor-pointer whitespace-nowrap ${
+              edgeRoutingMode === 'bezier'
+                ? 'bg-slate-900/90 hover:bg-slate-800 text-emerald-300 border-emerald-500/40'
+                : 'bg-slate-900/90 hover:bg-slate-800 text-amber-300 border-amber-500/40'
+            }`}
+            title={
+              edgeRoutingMode === 'bezier'
+                ? t('canvas.bezierTooltip')
+                : t('canvas.orthogonalTooltip')
+            }
+          >
+            {edgeRoutingMode === 'bezier' ? (
+              <Spline className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <GitBranch className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span className="hidden sm:inline">
+              {edgeRoutingMode === 'bezier' ? t('canvas.bezierLabel') : t('canvas.orthogonalLabel')}
+            </span>
+          </button>
           <button
             type="button"
             onClick={handleAutoLayout}
@@ -1500,8 +1820,8 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
               }`}
               title={
                 isSimulating
-                  ? 'Signalfluss-Animation pausieren (wandernde Leitungs-Impulse ausschalten)'
-                  : 'Signalfluss-Animation aktivieren (wandernde Leitungs-Impulse einschalten)'
+                  ? t('canvas.simPauseTooltip')
+                  : t('canvas.simPlayTooltip')
               }
             >
               <Zap className={`w-4 h-4 ${isSimulating ? 'fill-emerald-400 text-emerald-400' : ''}`} />
@@ -1515,7 +1835,7 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
                 ? 'bg-sky-500/20 text-sky-400 border-sky-500/40'
                 : 'bg-slate-900/90 text-slate-400 hover:text-slate-200 border-slate-800 hover:bg-slate-800'
             }`}
-            title={showMiniMap ? 'Minimap verbergen' : 'Minimap einblenden'}
+            title={showMiniMap ? t('canvas.minimapHideTooltip') : t('canvas.minimapShowTooltip')}
           >
             <MapIcon className="w-4 h-4" />
           </button>

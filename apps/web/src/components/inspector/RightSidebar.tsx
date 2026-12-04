@@ -109,7 +109,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   const handleSaveGa = (ga: GroupAddress) => {
     const parts = editAddressInput.trim().split('/')
     if (parts.length !== 3) {
-      setEditError('Format: 0..31/0..7/0..255')
+      setEditError(t('inspector.errFormatGa'))
       return
     }
     const main = parseInt(parts[0], 10)
@@ -126,14 +126,14 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       sub < 0 ||
       sub > 255
     ) {
-      setEditError('KNX-Grenzen: 0..31 / 0..7 / 0..255')
+      setEditError(t('inspector.errBoundsGa'))
       return
     }
     const collision = project?.group_addresses.find(
       (g) => g.id !== ga.id && g.address === `${main}/${middle}/${sub}`
     )
     if (collision) {
-      setEditError(`Bereits belegt durch "${collision.name}"!`)
+      setEditError(t('inspector.errCollisionGa', { name: collision.name }))
       return
     }
     onUpdateGroupAddress?.({
@@ -193,7 +193,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       const status = await checkDeviceDirty(selectedDevice.id)
       setDeviceDirty(status)
     } catch (err: any) {
-      alert(err.message || 'Fehler beim Starten des Programmier-Jobs')
+      alert(err.message || t('inspector.errStartJob'))
     } finally {
       setIsStartingJob(false)
     }
@@ -207,7 +207,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       setDeviceDirty(status)
       setShowDirtyReasons(false)
     } catch (err: any) {
-      alert(err.message || 'Fehler beim Markieren als synchronisiert')
+      alert(err.message || t('inspector.errMarkSynced'))
     } finally {
       setIsMarkingSynced(false)
     }
@@ -231,7 +231,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
         is_synchronized: false,
         diff_count: 0,
         diff_details: [],
-        message: err.message || 'Kommunikationsfehler mit dem KNX-Gateway',
+        message: err.message || t('inspector.readLiveError'),
       })
     } finally {
       setIsReadingLive(false)
@@ -320,7 +320,10 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                 onClick={() => {
                   if (
                     window.confirm(
-                      `Gerät "${selectedDevice.name}" (${selectedDevice.individual_address}) und alle zugehörigen Klemmen/Verbindungen wirklich löschen?`
+                      t('sidebar.deleteDeviceConfirm', {
+                        name: selectedDevice.name,
+                        address: selectedDevice.individual_address,
+                      })
                     )
                   ) {
                     onDeleteDevice(selectedDevice.id)
@@ -346,7 +349,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                 type="button"
                 onClick={onClose}
                 className="xl:hidden p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors ml-1"
-                title="Schließen"
+                title={t('common.close')}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -489,12 +492,12 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                       </div>
                       <div className="text-[10px] text-slate-500 font-mono flex items-center justify-between">
                         <div className="flex items-center gap-1">
-                          <span>Pin:</span>
+                          <span>{t('inspector.pinLabel')}</span>
                           <span className="text-sky-400 font-bold">{ga.origin_pin_name}</span>
                         </div>
                         {ga.is_custom && (
                           <span className="text-[9px] text-amber-500/80 font-sans">
-                            Gesperrt für Auto-Router
+                            {t('inspector.lockedForAutoRouter')}
                           </span>
                         )}
                       </div>
@@ -507,13 +510,13 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             {/* Parameters */}
             <div className="space-y-3">
               <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                Parameter
+                {t('inspector.parameters')}
               </div>
               <div className="space-y-2 text-xs">
                 {selectedBlock.block_type === 'LightController' && (
                   <>
                     <div>
-                      <label className="text-slate-400 text-[11px] block mb-1">Dimm-Fahrzeit (Sekunden)</label>
+                      <label className="text-slate-400 text-[11px] block mb-1">{t('inspector.dimFadeTimeLabel')}</label>
                       <input
                         type="number"
                         defaultValue={selectedBlock.parameters?.fade_time_sec ?? 1.5}
@@ -522,7 +525,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="text-slate-400 text-[11px] block mb-1">Einschalt-Helligkeit (%)</label>
+                      <label className="text-slate-400 text-[11px] block mb-1">{t('inspector.dimBrightnessLabel')}</label>
                       <input
                         type="number"
                         defaultValue={selectedBlock.parameters?.default_brightness ?? 80}
@@ -537,7 +540,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                 {selectedBlock.block_type === 'BlindController' && (
                   <>
                     <div>
-                      <label className="text-slate-400 text-[11px] block mb-1">Gesamtfahrzeit (Sekunden)</label>
+                      <label className="text-slate-400 text-[11px] block mb-1">{t('inspector.blindTotalTimeLabel')}</label>
                       <input
                         type="number"
                         defaultValue={selectedBlock.parameters?.travel_time_sec ?? 32}
@@ -545,7 +548,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="text-slate-400 text-[11px] block mb-1">Lamellen-Wendelaufzeit (Sek.)</label>
+                      <label className="text-slate-400 text-[11px] block mb-1">{t('inspector.blindSlatTimeLabel')}</label>
                       <input
                         type="number"
                         defaultValue={selectedBlock.parameters?.slat_time_sec ?? 2.5}
@@ -699,7 +702,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                             })
                           }}
                           className="text-[10px] bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 px-2 py-0.5 rounded font-semibold transition-colors"
-                          title="Automatisch nächste freie Adresse in Linie 1.1 zuweisen"
+                          title={t('inspector.autoAddressLine11Tooltip')}
                         >
                           {t('inspector.autoAddressBtn')}
                         </button>
@@ -886,7 +889,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                           className="w-full mt-2 py-1.5 px-2 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
                         >
                           <Activity className="w-3 h-3 text-amber-400" />
-                          <span>Im Diff-Viewer abgleichen & Werte übernehmen</span>
+                          <span>{t('inspector.compareDiffBtn')}</span>
                         </button>
                       )}
                     </div>
@@ -925,8 +928,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                       } disabled:opacity-50 text-white text-xs font-semibold transition-colors`}
                       title={
                         verifyBeforeFlash
-                          ? 'Führt erst einen Lese-Prüflauf durch und verlangt Freigabe vor dem Schreiben'
-                          : 'Flasht differentiell nur geänderte Gruppenadressen und Parameter'
+                          ? t('inspector.verifyBeforeFlashTooltip')
+                          : t('inspector.partialFlashTooltip')
                       }
                     >
                       {verifyBeforeFlash ? (
@@ -938,7 +941,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                         {isStartingJob
                           ? t('programming.startingFlash')
                           : verifyBeforeFlash
-                          ? `${t('programming.verifyDryRun')} & Flash`
+                          ? t('inspector.verifyAndFlashBtn', { verifyLabel: t('programming.verifyDryRun') })
                           : t('inspector.smartFlash')}
                       </span>
                     </button>
@@ -950,7 +953,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                           ? 'bg-cyan-800 hover:bg-cyan-700 border-cyan-600/30'
                           : 'bg-amber-700 hover:bg-amber-600 border-amber-500/30'
                       } text-white border-l transition-colors flex items-center justify-center`}
-                      title="Weitere Programmier-Modi"
+                      title={t('inspector.moreProgModesTooltip')}
                     >
                       <ChevronDown className="w-3.5 h-3.5" />
                     </button>
@@ -961,7 +964,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     disabled={isStartingJob}
                     onClick={() => handleStartProgramming('Verify')}
                     className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 bg-cyan-950/50 hover:bg-cyan-900/70 border border-cyan-700/40 text-cyan-300 rounded-lg text-xs font-semibold transition-colors shadow-sm mt-1.5 cursor-pointer"
-                    title="Führt einen gefahrlosen Soll-Ist-Speicherabgleich ohne Schreibbefehle durch (100% Lese-Modus)"
+                    title={t('inspector.verifyDryRunTooltip')}
                   >
                     <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />
                     <span>{t('programming.verifyDryRun')}</span>
@@ -1074,7 +1077,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                 type="button"
                 onClick={() => onOpenDeviceKoModal(selectedDevice)}
                 className="w-full flex items-center justify-between py-2 px-3 rounded-xl border border-sky-500/50 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25 text-xs font-bold transition-all shadow-md shadow-sky-950"
-                title="Öffnet die vollständige KO-Tabelle und den Parametermixer"
+                title={t('inspector.openKoParamModalTooltip')}
               >
                 <div className="flex items-center gap-2">
                   <Layers className="w-4 h-4 text-sky-400" />
@@ -1423,7 +1426,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                 type="button"
                 onClick={() => onOpenDiagnostics(selectedDevice.individual_address)}
                 className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg border border-sky-500/40 bg-sky-500/10 text-sky-400 hover:bg-sky-500/20 text-xs font-semibold transition-colors shadow-sm"
-                title="Öffnet die ETS-Diagnose und scannt/programmiert dieses Gerät"
+                title={t('inspector.openDiagnosticsTooltip')}
               >
                 <Activity className="w-3.5 h-3.5 text-sky-400" />
                 <span>{t('inspector.addressInDiagnosticsBtn')}</span>
@@ -1437,7 +1440,10 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                 onClick={() => {
                   if (
                     window.confirm(
-                      `Gerät "${selectedDevice.name}" (${selectedDevice.individual_address}) und alle zugehörigen Klemmen/Verbindungen wirklich löschen?`
+                      t('sidebar.deleteDeviceConfirm', {
+                        name: selectedDevice.name,
+                        address: selectedDevice.individual_address,
+                      })
                     )
                   ) {
                     onDeleteDevice(selectedDevice.id)
@@ -1466,10 +1472,10 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   <span className="text-slate-400 shrink-0">{t('inspector.gaSchemaLabel')}</span>
                   <span className="font-mono text-emerald-400 font-semibold text-[11px] bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded shrink-0">
                     {project?.ga_scheme === 'TradeRoomFunction'
-                      ? 'Gewerk / Raum'
+                      ? t('inspector.schemeTradeRoom')
                       : project?.ga_scheme === 'TradeFunctionDevice'
-                      ? 'Kompakt'
-                      : 'Etage / Gewerk'}
+                      ? t('inspector.schemeCompact')
+                      : t('inspector.schemeFloorTrade')}
                   </span>
                 </div>
                 <div className="flex justify-between items-center gap-2">
@@ -1514,7 +1520,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                           {ga.address}
                         </span>
                         {ga.is_custom && (
-                          <span title="Manuell fixiert (gesperrt)">
+                          <span title={t('inspector.gaFixedLockedTooltip')}>
                             <Lock className="w-3 h-3 text-amber-400 shrink-0" />
                           </span>
                         )}

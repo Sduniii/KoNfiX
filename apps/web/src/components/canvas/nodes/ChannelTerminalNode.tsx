@@ -133,7 +133,7 @@ export const ChannelTerminalNodeComponent: React.FC<ChannelTerminalNodeProps> = 
                 e.stopPropagation()
                 onTrigger?.()
               }}
-              title="Click to trigger"
+              title={t('nodes.channelTerminal.clickToTriggerTooltip')}
               className="px-2 py-0.5 rounded bg-sky-600/30 hover:bg-sky-500 hover:text-slate-950 text-sky-300 border border-sky-500/40 text-[10px] font-bold font-mono transition-all active:scale-95 flex items-center gap-1"
             >
               <Power className="w-2.5 h-2.5" />
@@ -147,7 +147,7 @@ export const ChannelTerminalNodeComponent: React.FC<ChannelTerminalNodeProps> = 
       <div className="px-3 py-1.5 border-t border-slate-800 bg-slate-900/80 rounded-b-lg flex items-center justify-between text-[10px] font-mono">
         {isInputSensor ? (
           <>
-            <span className="text-slate-400">KNX Bus ({t('nodes.deviceBlock.outputsTitle')})</span>
+            <span className="text-slate-400">{t('nodes.channelTerminal.busLabel', { outputs: t('nodes.deviceBlock.outputsTitle') })}</span>
             <div className="relative flex items-center gap-1.5">
               {gaAddress && (
                 <span

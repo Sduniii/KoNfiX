@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, memo } from 'react'
+import React, { useState, useMemo, useEffect, useCallback, memo } from 'react'
 import { Handle, Position, useUpdateNodeInternals } from '@xyflow/react'
 import {
   Cpu,
@@ -33,6 +33,7 @@ export interface KnxDeviceBlockNodeProps {
     onOpenSettings?: (device: KnxDevice) => void
     onRemove?: (deviceId: string) => void
     onUpdateVisibleKos?: (deviceId: string, koNumbers: number[]) => void
+    pinSortY?: Record<string, number>
   }
 }
 
@@ -103,13 +104,6 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
       setVisibleKos(device.visible_ko_numbers)
     }
   }, [device.visible_ko_numbers])
-
-  // Notify React Flow to update handle coordinates whenever pins or collapse changes!
-  useEffect(() => {
-    if (nodeId) {
-      updateNodeInternals(nodeId)
-    }
-  }, [nodeId, visibleKos, isCollapsed, updateNodeInternals])
 
   // Extract distinct channel/group names from object_text (e.g. "Taste 1", "Taste 2", "Kanal A", "Global")
   const distinctChannels = useMemo(() => {
@@ -217,20 +211,48 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
       .sort((a, b) => a.number - b.number)
   }, [visibleKos, kos])
 
-  // Split into Inputs and Outputs
+  const sortByPinY = useCallback(
+    (list: CommunicationObject[], prefix: 'in' | 'out') => {
+      const hints = data.pinSortY
+      if (!hints) return list
+      return [...list].sort((a, b) => {
+        const ay = hints[`${prefix}:ko-${a.number}`] ?? hints[`${prefix}:${a.number}`] ?? Number.POSITIVE_INFINITY
+        const by = hints[`${prefix}:ko-${b.number}`] ?? hints[`${prefix}:${b.number}`] ?? Number.POSITIVE_INFINITY
+        if (ay !== by) return ay - by
+        return a.number - b.number
+      })
+    },
+    [data.pinSortY]
+  )
+
+  // Split into Inputs and Outputs, sorted by connected target/source node Y (1A)
   const inputKos = useMemo(() => {
-    return visibleKoObjects.filter((ko) => {
+    const filtered = visibleKoObjects.filter((ko) => {
       const dir = getKoDirection(ko)
       return dir === 'input' || ko.flags.write
     })
-  }, [visibleKoObjects, isSensor])
+    return sortByPinY(filtered, 'in')
+  }, [visibleKoObjects, isSensor, sortByPinY])
 
   const outputKos = useMemo(() => {
-    return visibleKoObjects.filter((ko) => {
+    const filtered = visibleKoObjects.filter((ko) => {
       const dir = getKoDirection(ko)
       return dir === 'output' || ko.flags.transmit
     })
-  }, [visibleKoObjects, isSensor])
+    return sortByPinY(filtered, 'out')
+  }, [visibleKoObjects, isSensor, sortByPinY])
+
+  const pinOrderKey = useMemo(
+    () => `${inputKos.map((k) => k.number).join(',')}|${outputKos.map((k) => k.number).join(',')}`,
+    [inputKos, outputKos]
+  )
+
+  // Update React Flow handle coordinates whenever pins, collapse state or pin sort order changes
+  useEffect(() => {
+    if (nodeId) {
+      updateNodeInternals(nodeId)
+    }
+  }, [nodeId, pinOrderKey, isCollapsed, updateNodeInternals])
 
   // Filtered KOs in the Add Pin Popover
   const pickerKos = useMemo(() => {
@@ -285,12 +307,12 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
           : isSensor
           ? 'border-amber-500/70 shadow-amber-950/30 ring-1 ring-amber-500/20'
           : 'border-sky-500/70 shadow-sky-950/30 ring-1 ring-sky-500/20'
-      } ${isCollapsed ? 'w-80' : 'w-[420px]'}`}
-      style={{ minWidth: isCollapsed ? 320 : 420 }}
+      } ${isCollapsed ? 'w-72' : 'w-[330px]'}`}
+      style={{ minWidth: isCollapsed ? 280 : 320 }}
     >
       {/* Blueprint Header */}
       <div
-        className={`flex items-center justify-between border-b border-slate-800 px-4 py-3 rounded-t-2xl bg-gradient-to-r ${
+        className={`flex items-center justify-between border-b border-slate-800 px-3 py-2 rounded-t-2xl bg-gradient-to-r ${
           isUnassigned
             ? 'from-slate-950 via-red-950/30 to-slate-950'
             : isSensor
@@ -298,9 +320,9 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
             : 'from-slate-950 via-sky-950/25 to-slate-950'
         }`}
       >
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <div
-            className={`p-2 rounded-xl border shrink-0 shadow-inner ${
+            className={`p-1.5 rounded-lg border shrink-0 shadow-inner ${
               isUnassigned
                 ? 'bg-red-500/20 text-red-400 border-red-500/40 shadow-red-500/20'
                 : isSensor
@@ -326,7 +348,7 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
                 {isUnassigned ? t('nodes.deviceBlock.missingAddress') : device.individual_address}
               </span>
               {device.security?.is_secure_enabled && (
-                <span title="KNX Data Secure auf TP aktiv">
+                <span title={t('nodes.deviceBlock.secureActiveTooltip')}>
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 </span>
               )}
@@ -372,7 +394,7 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
             title={t('nodes.deviceBlock.addPinTooltip')}
           >
             <Plus className="w-3 h-3" />
-            <span>Pin</span>
+            <span>{t('nodes.deviceBlock.pinLabel')}</span>
             {unaddedCount > 0 && (
               <span className="text-[9px] font-mono bg-slate-900/90 px-1 py-0.2 rounded text-slate-400">
                 +{unaddedCount}
@@ -427,25 +449,25 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
 
       {/* Main Pin Area (when not collapsed) */}
       {!isCollapsed && (
-        <div className="p-3 space-y-3 bg-slate-950/80 rounded-b-2xl">
+        <div className="p-2 space-y-2 bg-slate-950/80 rounded-b-2xl">
           {/* Minimalist Default State: No Pins Added */}
           {visibleKoObjects.length === 0 ? (
-            <div className="py-6 px-4 text-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 space-y-2">
+            <div className="py-5 px-3 text-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 space-y-1.5">
               <div className="text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-sky-400" />
                 <span>{t('nodes.deviceBlock.compactMode')}</span>
               </div>
-              <div className="text-[11px] text-slate-400 max-w-[280px] mx-auto leading-relaxed">
+              <div className="text-[11px] text-slate-400 max-w-[260px] mx-auto leading-relaxed">
                 {t('nodes.deviceBlock.compactModeDesc')}
               </div>
-              <div className="pt-1.5">
+              <div className="pt-1">
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation()
                     setIsPickerOpen(true)
                   }}
-                  className="px-3 py-1.5 bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 rounded-lg text-xs font-semibold transition-all inline-flex items-center gap-1.5 shadow-sm shadow-sky-950"
+                  className="px-3 py-1 bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 rounded-lg text-xs font-semibold transition-all inline-flex items-center gap-1.5 shadow-sm shadow-sky-950"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>{t('nodes.deviceBlock.addPin')}</span>
@@ -453,11 +475,11 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
               </div>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2">
               {/* SECTION 1: EINGÄNGE (Inputs / Left Handles) */}
               {inputKos.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between px-1 text-[10px] font-bold uppercase tracking-wider text-sky-400 border-b border-sky-900/40 pb-1">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between px-1 text-[10px] font-bold uppercase tracking-wider text-sky-400 border-b border-sky-900/40 pb-0.5">
                     <span className="flex items-center gap-1">
                       <ArrowDownLeft className="w-3 h-3" />
                       <span>{t('nodes.deviceBlock.inputsTitle')}</span>
@@ -471,11 +493,14 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
                     {inputKos.map((ko) => {
                       const isTriggered = lastTriggeredKo === ko.number
                       const isLinked = (ko.group_addresses && ko.group_addresses.length > 0) || (ko.group_address_ids && ko.group_address_ids.length > 0)
+                      const koFnText = (locale === 'en' && ko.function_text_en) ? ko.function_text_en : (ko.function_text || ko.name)
+                      const koObjText = (locale === 'en' && ko.object_text_en) ? ko.object_text_en : ko.object_text
 
                       return (
                         <div
                           key={`in-${ko.number}`}
-                          className={`relative flex items-center justify-between px-2.5 py-1.5 rounded-lg border transition-all group ${
+                          title={`#${ko.number} ${koFnText}${koObjText ? ` (${koObjText})` : ''}${ko.dpt ? ` · DPT ${ko.dpt}` : ''}${ko.group_addresses?.length ? ` → [${ko.group_addresses.join(', ')}]` : ''}`}
+                          className={`relative flex items-center justify-between px-2 py-1 rounded-md border transition-colors group ${
                             isTriggered
                               ? 'bg-sky-500/20 border-sky-400'
                               : isLinked
@@ -490,58 +515,39 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
                             id={`ko-${ko.number}`}
                             style={{ left: -7, top: '50%', transform: 'translateY(-50%)' }}
                             className="!w-3.5 !h-3.5 !bg-sky-400 !border-2 !border-slate-950 shadow-[0_0_8px_rgba(56,189,248,0.9)] hover:!scale-125 !cursor-crosshair transition-transform z-20 after:content-[''] after:absolute after:-inset-2.5 after:pointer-events-auto"
-                            title={`Eingang #${ko.number} (${ko.dpt ? `DPT ${ko.dpt}` : 'DPT ?'}): ${ko.function_text || ko.name}${ko.group_addresses?.length ? ` → [${ko.group_addresses.join(', ')}]` : ''}`}
+                            title={`Eingang #${ko.number} (${ko.dpt ? `DPT ${ko.dpt}` : 'DPT ?'}): ${koFnText}${ko.group_addresses?.length ? ` → [${ko.group_addresses.join(', ')}]` : ''}`}
                           />
 
-                          {/* Left label & KO info */}
-                          <div className="flex items-center gap-2 min-w-0 flex-1 pl-1">
-                            <span className="font-mono text-[10px] font-bold text-sky-400 bg-sky-950/80 px-1.5 py-0.5 rounded border border-sky-800/60 shrink-0">
+                          {/* Kompakte einzeilige Input-Zeile */}
+                          <div className="flex items-center gap-1.5 min-w-0 flex-1 pl-1">
+                            <span className="font-mono text-[9px] font-bold text-sky-400 bg-sky-950/80 px-1 py-0.2 rounded border border-sky-800/60 shrink-0">
                               #{ko.number}
                             </span>
-
-                            <div className="min-w-0 flex-1">
-                              {(() => {
-                                const koFnText = (locale === 'en' && ko.function_text_en) ? ko.function_text_en : (ko.function_text || ko.name)
-                                const koObjText = (locale === 'en' && ko.object_text_en) ? ko.object_text_en : ko.object_text
-                                return (
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="text-xs font-semibold text-slate-100 truncate" title={koFnText}>
-                                      {koFnText}
-                                    </span>
-                                    {koObjText && (
-                                      <span className="text-[10px] text-slate-400 truncate font-mono">
-                                        ({koObjText})
-                                      </span>
-                                    )}
-                                  </div>
-                                )
-                              })()}
-
-                              <div className="flex items-center gap-1 mt-0.5 flex-wrap">
-                                {ko.dpt && (
-                                  <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-slate-800 text-slate-400 border border-slate-700/60">
-                                    DPT {ko.dpt}
-                                  </span>
-                                )}
-                                {ko.group_addresses?.map((ga) => (
-                                  <span
-                                    key={ga}
-                                    className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-sky-950 text-sky-300 border border-sky-700/80 flex items-center gap-0.5 shadow-sm"
-                                  >
-                                    <Tag className="w-2.5 h-2.5 text-sky-400" />
-                                    {ga}
-                                  </span>
-                                ))}
-                              </div>
-                            </div>
+                            <span className="text-[11px] font-medium text-slate-100 truncate">
+                              {koFnText}
+                            </span>
+                            {ko.group_addresses?.slice(0, 1).map((ga) => (
+                              <span
+                                key={ga}
+                                className="text-[9px] font-mono font-bold px-1 py-0.2 rounded bg-sky-950 text-sky-300 border border-sky-700/80 inline-flex items-center gap-0.5 shrink-0"
+                              >
+                                <Tag className="w-2 h-2 text-sky-400" />
+                                {ga}
+                              </span>
+                            ))}
+                            {ko.group_addresses && ko.group_addresses.length > 1 && (
+                              <span className="text-[9px] font-mono text-sky-400 shrink-0">
+                                +{ko.group_addresses.length - 1}
+                              </span>
+                            )}
                           </div>
 
                           {/* Pin Remove (Hide) Button */}
                           <button
                             type="button"
                             onClick={(e) => handleRemoveKo(ko.number, e)}
-                            title="Pin ausblenden"
-                            className="p-1 rounded text-slate-500 hover:text-red-400 hover:bg-red-500/10 opacity-40 group-hover:opacity-100 transition-all shrink-0 ml-1"
+                            title={t('nodes.deviceBlock.hidePin')}
+                            className="p-0.5 rounded text-slate-500 hover:text-red-400 hover:bg-red-500/10 opacity-30 group-hover:opacity-100 transition-opacity shrink-0 ml-1"
                           >
                             <X className="w-3 h-3" />
                           </button>
@@ -554,8 +560,8 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
 
               {/* SECTION 2: AUSGÄNGE (Outputs / Right Handles) */}
               {outputKos.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between px-1 text-[10px] font-bold uppercase tracking-wider text-amber-400 border-b border-amber-900/40 pb-1">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between px-1 text-[10px] font-bold uppercase tracking-wider text-amber-400 border-b border-amber-900/40 pb-0.5">
                     <span className="flex items-center gap-1">
                       <ArrowUpRight className="w-3 h-3" />
                       <span>{t('nodes.deviceBlock.outputsTitle')}</span>
@@ -569,11 +575,14 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
                     {outputKos.map((ko) => {
                       const isTriggered = lastTriggeredKo === ko.number
                       const isLinked = (ko.group_addresses && ko.group_addresses.length > 0) || (ko.group_address_ids && ko.group_address_ids.length > 0)
+                      const koFnText = (locale === 'en' && ko.function_text_en) ? ko.function_text_en : (ko.function_text || ko.name)
+                      const koObjText = (locale === 'en' && ko.object_text_en) ? ko.object_text_en : ko.object_text
 
                       return (
                         <div
                           key={`out-${ko.number}`}
-                          className={`relative flex items-center justify-between px-2.5 py-1.5 rounded-lg border transition-all group ${
+                          title={`#${ko.number} ${koFnText}${koObjText ? ` (${koObjText})` : ''}${ko.dpt ? ` · DPT ${ko.dpt}` : ''}${ko.group_addresses?.length ? ` → [${ko.group_addresses.join(', ')}]` : ''}`}
+                          className={`relative flex items-center justify-between px-2 py-1 rounded-md border transition-colors group ${
                             isTriggered
                               ? 'bg-amber-500/20 border-amber-400'
                               : isLinked
@@ -582,12 +591,12 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
                           }`}
                         >
                           {/* Pin Remove & Test actions on the left side of output row */}
-                          <div className="flex items-center gap-1 shrink-0 mr-1.5">
+                          <div className="flex items-center gap-1 shrink-0 mr-1">
                             <button
                               type="button"
                               onClick={(e) => handleRemoveKo(ko.number, e)}
                               title={t('nodes.deviceBlock.hidePin')}
-                              className="p-1 rounded text-slate-500 hover:text-red-400 hover:bg-red-500/10 opacity-40 group-hover:opacity-100 transition-all shrink-0"
+                              className="p-0.5 rounded text-slate-500 hover:text-red-400 hover:bg-red-500/10 opacity-30 group-hover:opacity-100 transition-opacity shrink-0"
                             >
                               <X className="w-3 h-3" />
                             </button>
@@ -597,7 +606,7 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
                                 type="button"
                                 onClick={(e) => handleTestKo(ko, e)}
                                 title={`Telegramm senden (Test #${ko.number})`}
-                                className={`p-1 rounded text-[10px] font-mono flex items-center gap-0.5 transition-all ${
+                                className={`p-0.5 rounded text-[10px] font-mono flex items-center gap-0.5 transition-colors ${
                                   isTriggered
                                     ? 'bg-amber-500 text-slate-950 font-bold'
                                     : 'bg-slate-800 text-amber-400 border border-amber-500/30 hover:bg-amber-500/20'
@@ -608,45 +617,26 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
                             )}
                           </div>
 
-                          {/* Right label & KO info */}
-                          <div className="flex items-center justify-end gap-2 min-w-0 flex-1 text-right pr-1">
-                            <div className="min-w-0 flex-1">
-                              {(() => {
-                                const koFnText = (locale === 'en' && ko.function_text_en) ? ko.function_text_en : (ko.function_text || ko.name)
-                                const koObjText = (locale === 'en' && ko.object_text_en) ? ko.object_text_en : ko.object_text
-                                return (
-                                  <div className="flex items-center justify-end gap-1.5">
-                                    {koObjText && (
-                                      <span className="text-[10px] text-slate-400 truncate font-mono">
-                                        ({koObjText})
-                                      </span>
-                                    )}
-                                    <span className="text-xs font-semibold text-slate-100 truncate" title={koFnText}>
-                                      {koFnText}
-                                    </span>
-                                  </div>
-                                )
-                              })()}
-
-                              <div className="flex items-center justify-end gap-1 mt-0.5 flex-wrap">
-                                {ko.group_addresses?.map((ga) => (
-                                  <span
-                                    key={ga}
-                                    className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-amber-950 text-amber-300 border border-amber-700/80 flex items-center gap-0.5 shadow-sm"
-                                  >
-                                    <Tag className="w-2.5 h-2.5 text-amber-400" />
-                                    {ga}
-                                  </span>
-                                ))}
-                                {ko.dpt && (
-                                  <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-slate-800 text-slate-400 border border-slate-700/60">
-                                    DPT {ko.dpt}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-
-                            <span className="font-mono text-[10px] font-bold text-amber-400 bg-amber-950/80 px-1.5 py-0.5 rounded border border-amber-800/60 shrink-0">
+                          {/* Kompakte einzeilige Output-Zeile */}
+                          <div className="flex items-center justify-end gap-1.5 min-w-0 flex-1 text-right pr-1">
+                            {ko.group_addresses?.slice(0, 1).map((ga) => (
+                              <span
+                                key={ga}
+                                className="text-[9px] font-mono font-bold px-1 py-0.2 rounded bg-amber-950 text-amber-300 border border-amber-700/80 inline-flex items-center gap-0.5 shrink-0"
+                              >
+                                <Tag className="w-2 h-2 text-amber-400" />
+                                {ga}
+                              </span>
+                            ))}
+                            {ko.group_addresses && ko.group_addresses.length > 1 && (
+                              <span className="text-[9px] font-mono text-amber-400 shrink-0">
+                                +{ko.group_addresses.length - 1}
+                              </span>
+                            )}
+                            <span className="text-[11px] font-medium text-slate-100 truncate">
+                              {koFnText}
+                            </span>
+                            <span className="font-mono text-[9px] font-bold text-amber-400 bg-amber-950/80 px-1 py-0.2 rounded border border-amber-800/60 shrink-0">
                               #{ko.number}
                             </span>
                           </div>
@@ -658,7 +648,7 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
                             id={`ko-${ko.number}`}
                             style={{ right: -7, top: '50%', transform: 'translateY(-50%)' }}
                             className="!w-3.5 !h-3.5 !bg-amber-400 !border-2 !border-slate-950 shadow-[0_0_8px_rgba(251,191,36,0.9)] hover:!scale-125 !cursor-crosshair transition-transform z-20 after:content-[''] after:absolute after:-inset-2.5 after:pointer-events-auto"
-                            title={`Ausgang #${ko.number} (${ko.dpt ? `DPT ${ko.dpt}` : 'DPT ?'}): ${ko.function_text || ko.name}${ko.group_addresses?.length ? ` → [${ko.group_addresses.join(', ')}]` : ''}`}
+                            title={`Ausgang #${ko.number} (${ko.dpt ? `DPT ${ko.dpt}` : 'DPT ?'}): ${koFnText}${ko.group_addresses?.length ? ` → [${ko.group_addresses.join(', ')}]` : ''}`}
                           />
                         </div>
                       )
@@ -681,9 +671,9 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
           <div className="flex items-center justify-between border-b border-slate-800 pb-2">
             <div className="flex items-center gap-1.5">
               <Sparkles className="w-4 h-4 text-sky-400" />
-              <span className="text-xs font-bold text-slate-100">Pin hinzufügen</span>
+              <span className="text-xs font-bold text-slate-100">{t('nodes.deviceBlock.addSelectedPins')}</span>
               <span className="text-[10px] font-mono text-slate-400 bg-slate-800 px-1.5 py-0.2 rounded">
-                {visibleKos.length} / {kos.length} aktiv
+                {t('nodes.deviceBlock.activeCount', { visible: visibleKos.length, total: kos.length })}
               </span>
             </div>
             <button
@@ -700,7 +690,7 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
             <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="KO-Name, Funktion, #Nr oder GA suchen..."
+              placeholder={t('nodes.deviceBlock.searchKoPlaceholder')}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-8 pr-3 py-1.5 bg-slate-950 border border-slate-700/80 rounded-lg text-xs text-slate-200 placeholder:text-slate-500 outline-none focus:border-sky-500 transition-colors"
@@ -720,7 +710,7 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Alle ({kos.length})
+                {t('nodes.deviceBlock.allCount', { count: kos.length })}
               </button>
               <button
                 type="button"
@@ -795,7 +785,7 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
               onClick={handleClearAll}
               className="text-[9px] px-2 py-0.5 rounded bg-red-500/10 text-red-300 border border-red-500/20 hover:bg-red-500/20 font-medium ml-auto transition-colors"
             >
-              Pins leeren
+              {t('nodes.deviceBlock.clearPinsBtn')}
             </button>
           </div>
 
@@ -871,12 +861,12 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
                       {isAlreadyVisible ? (
                         <span className="text-[10px] font-medium text-emerald-400 flex items-center gap-0.5">
                           <Check className="w-3 h-3" />
-                          <span>Sichtbar</span>
+                          <span>{t('nodes.deviceBlock.visibleStatus')}</span>
                         </span>
                       ) : (
                         <span className="text-[10px] font-semibold text-sky-400 flex items-center gap-0.5 bg-sky-500/10 px-2 py-0.5 rounded border border-sky-500/30">
                           <Plus className="w-3 h-3" />
-                          <span>Hinzufügen</span>
+                          <span>{t('nodes.deviceBlock.addBtn')}</span>
                         </span>
                       )}
                     </div>

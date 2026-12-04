@@ -126,7 +126,7 @@ export const StaircaseBlockNodeComponent: React.FC<StaircaseBlockNodeProps> = ({
             </div>
             <span
               className="text-[10px] bg-slate-800/90 border border-slate-700/60 px-1.5 py-0.5 rounded text-sky-400 font-mono"
-              title="KNX Gruppenadresse: Schalten (DPT 1.001)"
+              title={t('nodes.staircase.gaSwitchTooltip')}
             >
               {getGa('trig') || 'Auto'}
             </span>

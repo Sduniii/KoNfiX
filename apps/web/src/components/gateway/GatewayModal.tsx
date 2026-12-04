@@ -96,9 +96,7 @@ export const GatewayModal: React.FC<GatewayModalProps> = ({
       const gateways = await discoverGateways()
       setDiscoveredList(gateways)
       if (gateways.length === 0) {
-        setScanMessage(
-          'Kein KNX-Gateway über Multicast gefunden. Falls Multicast im Netzwerk oder Docker blockiert ist, bitte manuelle IP nutzen.'
-        )
+        setScanMessage(t('gateway.errMulticastNotFound'))
       } else {
         setScanMessage(`${gateways.length} KNXnet/IP Schnittstelle(n) im lokalen Subnetz gefunden.`)
       }
@@ -139,7 +137,7 @@ export const GatewayModal: React.FC<GatewayModalProps> = ({
     setKeyringSuccessMessage(null)
     try {
       if (!keyringPassword.trim()) {
-        throw new Error('Bitte gib das Schlüsselbund-Passwort ein, das beim ETS-Export vergeben wurde.')
+        throw new Error(t('gateway.errKeyringPasswordRequired'))
       }
       const decrypted = await decryptKeyring({
         filePath: selectedKeyringPath || undefined,
@@ -148,7 +146,10 @@ export const GatewayModal: React.FC<GatewayModalProps> = ({
       })
       setDecryptedKeyring(decrypted)
       setKeyringSuccessMessage(
-        `Projekt "${decrypted.project_name}" erfolgreich entschlüsselt! ${decrypted.tunnels.length} Tunnel gefunden.`
+        t('gateway.keyringDecryptedToast', {
+          name: decrypted.project_name,
+          count: decrypted.tunnels.length,
+        })
       )
       const hasUser3 = decrypted.tunnels.some((t) => t.user_id === 3)
       if (hasUser3) {
@@ -157,7 +158,7 @@ export const GatewayModal: React.FC<GatewayModalProps> = ({
         setSelectedKeyringUserId(decrypted.tunnels[0].user_id)
       }
     } catch (e: any) {
-      setConnectionError(`Entschlüsselung fehlgeschlagen: ${e.message || e}`)
+      setConnectionError(t('gateway.decryptionFailedError', { error: e.message || e }))
     } finally {
       setIsDecryptingKeyring(false)
     }
@@ -170,7 +171,7 @@ export const GatewayModal: React.FC<GatewayModalProps> = ({
     try {
       if (useSecure && secureMode === 'keyring') {
         if (!keyringPassword.trim()) {
-          throw new Error('Bitte gib das Schlüsselbund-Passwort ein.')
+          throw new Error(t('gateway.errKeyringPasswordRequired'))
         }
         await connectKeyring({
           ip,
@@ -184,7 +185,7 @@ export const GatewayModal: React.FC<GatewayModalProps> = ({
         let secureCreds: KnxSecureCredentials | null = null
         if (useSecure) {
           if (!securePassword.trim()) {
-            throw new Error('Bitte gib das KNX IP Secure Tunnel-Passwort für die gewählte User-ID aus ETS ein.')
+            throw new Error(t('gateway.errTunnelPasswordRequired'))
           }
           secureCreds = {
             user_id: parseInt(secureUserId, 10) || 2,
@@ -357,10 +358,10 @@ export const GatewayModal: React.FC<GatewayModalProps> = ({
                 </div>
                 <div>
                   <label htmlFor="secure-toggle" className="text-sm font-semibold text-slate-200 cursor-pointer select-none">
-                    KNX IP Secure (Verschlüsseltes TCP Tunneling)
+                    {t('gateway.ipSecureTitle')}
                   </label>
                   <p className="text-[11px] text-slate-400">
-                    Erforderlich für sichere IP-Interfaces (z. B. MDT SCN-IP000.03 mit Secure Tunneling)
+                    {t('gateway.ipSecureDesc')}
                   </p>
                 </div>
               </div>
@@ -422,7 +423,7 @@ export const GatewayModal: React.FC<GatewayModalProps> = ({
                     {localKeyrings.length > 0 && (
                       <div className="space-y-1.5">
                         <label className="block text-[10px] uppercase font-mono text-slate-400">
-                          Gefundene Schlüsselbünde auf deinem PC:
+                          {t('gateway.foundKeyringsLabel')}
                         </label>
                         <div className="space-y-1.5">
                           {localKeyrings.map((filePath, idx) => {
@@ -462,17 +463,17 @@ export const GatewayModal: React.FC<GatewayModalProps> = ({
                     <div>
                       <div className="flex items-center justify-between mb-1">
                         <label className="text-[10px] uppercase font-mono text-slate-400">
-                          Oder andere .knxkeys Datei hochladen:
+                          {t('gateway.uploadAnotherKeyringLabel')}
                         </label>
                         {uploadedKeyringName && (
                           <span className="text-[10px] text-emerald-400 font-mono">
-                            Ausgewählt: {uploadedKeyringName}
+                            {t('gateway.selectedFileLabel', { name: uploadedKeyringName })}
                           </span>
                         )}
                       </div>
                       <label className="flex items-center justify-center gap-2 p-2 rounded-lg border border-dashed border-slate-700 hover:border-slate-500 bg-slate-900/40 text-slate-400 hover:text-slate-200 cursor-pointer text-xs transition-colors">
                         <Upload className="w-4 h-4" />
-                        <span>Datei (.knxkeys) auswählen...</span>
+                        <span>{t('gateway.selectKeyringFileBtn')}</span>
                         <input
                           type="file"
                           accept=".knxkeys,.xml"
@@ -497,7 +498,7 @@ export const GatewayModal: React.FC<GatewayModalProps> = ({
                     {/* Password input */}
                     <div className="space-y-1">
                       <label className="block text-[10px] uppercase font-mono text-slate-400">
-                        Schlüsselbund-Passwort (beim ETS-Export vergeben)
+                        {t('gateway.keyringPasswordLabel')}
                       </label>
                       <div className="flex gap-2">
                         <div className="relative flex-1">
@@ -505,7 +506,7 @@ export const GatewayModal: React.FC<GatewayModalProps> = ({
                             type={showKeyringPassword ? 'text' : 'password'}
                             value={keyringPassword}
                             onChange={(e) => setKeyringPassword(e.target.value)}
-                            placeholder="Passwort eingeben..."
+                            placeholder={t('gateway.keyringPasswordPlaceholder')}
                             className="w-full pl-3 pr-10 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-mono focus:outline-none focus:border-emerald-500"
                           />
                           <button
@@ -522,7 +523,7 @@ export const GatewayModal: React.FC<GatewayModalProps> = ({
                           disabled={isDecryptingKeyring || !keyringPassword.trim()}
                           className="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition-colors disabled:opacity-50 shrink-0"
                         >
-                          {isDecryptingKeyring ? 'Prüfe...' : 'Schlüsselbund prüfen'}
+                          {isDecryptingKeyring ? t('gateway.checkingKeyring') : t('gateway.checkKeyring')}
                         </button>
                       </div>
                     </div>
@@ -534,7 +535,7 @@ export const GatewayModal: React.FC<GatewayModalProps> = ({
                         {decryptedKeyring && decryptedKeyring.tunnels.length > 0 && (
                           <div className="mt-2 space-y-1.5 pt-2 border-t border-emerald-500/20">
                             <div className="text-[10px] uppercase font-mono text-emerald-400">
-                              Wähle den Ziel-Tunnel:
+                              {t('gateway.chooseTargetTunnel')}
                             </div>
                             <div className="grid grid-cols-1 gap-1.5">
                               {decryptedKeyring.tunnels.map((tun) => {
@@ -558,11 +559,15 @@ export const GatewayModal: React.FC<GatewayModalProps> = ({
                                         className="text-emerald-500 focus:ring-0"
                                       />
                                       <span className="font-mono font-medium">
-                                        Tunnel {tun.user_id === 2 ? '1' : tun.user_id === 3 ? '2' : tun.user_id === 4 ? '3' : `${tun.user_id}`} (User-ID {tun.user_id}, IA {tun.individual_address})
+                                        {t('gateway.tunnelLabel', {
+                                          num: tun.user_id === 2 ? '1' : tun.user_id === 3 ? '2' : tun.user_id === 4 ? '3' : String(tun.user_id),
+                                          userId: tun.user_id,
+                                          ia: tun.individual_address,
+                                        })}
                                       </span>
                                     </div>
                                     <span className="text-[10px] px-2 py-0.5 rounded font-sans font-medium bg-slate-800 border border-slate-700">
-                                      {isUser2 ? 'Home Assistant' : tun.user_id === 3 ? 'Empfohlen' : 'Verfügbar'}
+                                      {isUser2 ? 'Home Assistant' : tun.user_id === 3 ? t('gateway.badgeRecommended') : t('gateway.tunnelAvailable')}
                                     </span>
                                   </label>
                                 )
@@ -599,7 +604,7 @@ export const GatewayModal: React.FC<GatewayModalProps> = ({
                           placeholder="3"
                           className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-mono focus:outline-none focus:border-emerald-500"
                         />
-                        <span className="text-[10px] text-slate-500 block mt-1">z. B. 3 falls HA User 2 nutzt</span>
+                        <span className="text-[10px] text-slate-500 block mt-1">{t('gateway.userIdHint')}</span>
                       </div>
 
                       <div className="sm:col-span-2">
@@ -697,7 +702,7 @@ export const GatewayModal: React.FC<GatewayModalProps> = ({
                         <div className="text-xs text-slate-400 flex items-center gap-3 font-mono">
                           <span>IP: {gw.ip}:{gw.port}</span>
                           {gw.mac_address && <span>MAC: {gw.mac_address}</span>}
-                          <span className="text-[10px] font-sans text-slate-500">Medium: {gw.medium}</span>
+                          <span className="text-[10px] font-sans text-slate-500">{t('gateway.mediumLabel', { medium: gw.medium })}</span>
                         </div>
                       </div>
 

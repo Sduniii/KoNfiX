@@ -51,7 +51,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
       const list = await listStorageProjects()
       setProjects(list)
     } catch (err: any) {
-      setError(err?.message || 'Fehler beim Laden der Projektliste')
+      setError(err?.message || t('storage.errLoadProjectList'))
     } finally {
       setIsLoading(false)
     }
@@ -75,7 +75,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
       onProjectLoaded(loaded)
       onClose()
     } catch (err: any) {
-      setError(err?.message || `Fehler beim Laden von ${name}`)
+      setError(err?.message || t('storage.errLoadProjectName', { name }))
     } finally {
       setLoadingProjectName(null)
     }
@@ -91,7 +91,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
       onProjectLoaded(created)
       onClose()
     } catch (err: any) {
-      setError(err?.message || 'Fehler beim Erstellen des neuen Projekts')
+      setError(err?.message || t('storage.errCreateProject'))
       setIsLoading(false)
     }
   }
@@ -136,7 +136,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
         {/* Action Bar: Create New Project Toggle */}
         <div className="px-6 py-3 border-b border-slate-800/80 bg-slate-950/30 flex items-center justify-between shrink-0">
           <span className="text-xs text-slate-400 font-medium">
-            {projects.length} {projects.length === 1 ? 'Projekt' : 'Projekte'}
+            {projects.length} {projects.length === 1 ? t('storage.projectSingle') : t('storage.projectPlural')}
           </span>
           <button
             onClick={() => setIsCreatingNew(!isCreatingNew)}
@@ -213,7 +213,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
                       {isActive && (
                         <span className="text-[10px] font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full flex items-center gap-1">
                           <CheckCircle2 className="w-3 h-3" />
-                          <span>Aktiv</span>
+                          <span>{t('storage.activeBadge')}</span>
                         </span>
                       )}
                       <span className="text-[10px] text-slate-500 font-mono">
@@ -229,12 +229,12 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
                       <span className="text-slate-700">•</span>
                       <span className="flex items-center gap-1">
                         <Cpu className="w-3.5 h-3.5 text-sky-400" />
-                        <span>{proj.device_count} Geräte</span>
+                        <span>{t('storage.devicesCountShort', { count: proj.device_count })}</span>
                       </span>
                       <span className="text-slate-700">•</span>
                       <span className="flex items-center gap-1 text-[11px] text-slate-500">
                         <Calendar className="w-3 h-3" />
-                        <span>{new Date(proj.modified_at).toLocaleString('de-DE')}</span>
+                        <span>{new Date(proj.modified_at).toLocaleString()}</span>
                       </span>
                     </div>
                   </div>
@@ -254,7 +254,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
                       </>
                     ) : (
                       <>
-                        <span>{isActive ? t('storage.reloadProject') : t('header.openProject').split(' ')[0]}</span>
+                        <span>{isActive ? t('storage.reloadProject') : t('storage.openBtnShort')}</span>
                         <ArrowRight className="w-3.5 h-3.5" />
                       </>
                     )}
@@ -268,7 +268,7 @@ export const OpenProjectModal: React.FC<OpenProjectModalProps> = ({
         {/* Footer */}
         <div className="px-6 py-4 border-t border-slate-800 bg-slate-950/40 flex items-center justify-between shrink-0 text-xs text-slate-400">
           <span className="text-[11px] text-slate-500">
-            Strg + S
+            {t('storage.shortcutSave')}
           </span>
           <button
             onClick={onClose}

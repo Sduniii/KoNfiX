@@ -112,7 +112,7 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
       // Preselect all changes by default
       selectAllDiffs(diffResult)
     } catch (err: any) {
-      setError(err.message || 'Fehler beim Laden des Vergleichsprojekts')
+      setError(err.message || t('compare.errLoadCompareProject'))
     } finally {
       setIsLoading(false)
     }
@@ -132,7 +132,7 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
       try {
         parsedProj = JSON.parse(text)
       } catch {
-        throw new Error('Ungültiges Projektdateiformat (erwartet JSON oder exportiertes KoNfiX-Projekt)')
+        throw new Error(t('compare.errInvalidProjectFile'))
       }
 
       setCompareProject(parsedProj)
@@ -140,7 +140,7 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
       setDiff(diffResult)
       selectAllDiffs(diffResult)
     } catch (err: any) {
-      setError(err.message || 'Fehler beim Parsen der Datei')
+      setError(err.message || t('compare.errParseFile'))
     } finally {
       setIsLoading(false)
     }
@@ -162,8 +162,8 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
       setLiveDeviceResult(liveRes)
 
       const transformedDiff: ProjectDiff = {
-        base_project_name: currentProject?.name || 'Aktives Projekt',
-        compare_project_name: `Live Hardware: ${liveRes.device_name} (${liveRes.address})`,
+        base_project_name: currentProject?.name || t('compare.activeProjectFallback'),
+        compare_project_name: t('compare.liveHardwarePrefix', { name: liveRes.device_name, address: liveRes.address }),
         total_differences: liveRes.total_differences,
         devices: [],
         group_addresses: [],
@@ -197,7 +197,7 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
         setActiveTab('kos')
       }
     } catch (err: any) {
-      setError(err.message || 'Fehler beim Auslesen des Live-Geräts')
+      setError(err.message || t('compare.errReadLiveDevice'))
     } finally {
       setIsLoading(false)
     }
@@ -227,7 +227,7 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
       setMergeSummary(summary)
       await handleSelectLiveDevice(selectedLiveDeviceId)
     } catch (err: any) {
-      setError(err.message || 'Fehler beim Synchronisieren des Live-Geräts')
+      setError(err.message || t('compare.errSyncLiveDevice'))
     } finally {
       setIsMerging(false)
     }
@@ -316,7 +316,7 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
       setDiff(updatedDiff)
       selectAllDiffs(updatedDiff)
     } catch (err: any) {
-      setError(err.message || 'Fehler beim Zusammenführen der Projekte')
+      setError(err.message || t('compare.errMergeProjects'))
     } finally {
       setIsMerging(false)
     }
@@ -335,13 +335,13 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
             </div>
             <div>
               <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
-                Projekt-Vergleich & Revisions-Diff
+                {t('compare.title')}
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-400 border border-sky-500/20 font-semibold">
-                  ETS ProjectCompare
+                  {t('compare.etsBadge')}
                 </span>
               </h2>
               <p className="text-xs text-slate-400">
-                Vergleiche das aktive Projekt mit einem früheren Revisionsstand oder Backup und führe Änderungen selektiv zusammen.
+                {t('compare.subtitle')}
               </p>
             </div>
           </div>
@@ -356,7 +356,7 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
         {/* Top Controls: Choose comparison source */}
         <div className="px-6 py-3 bg-slate-950/60 border-b border-slate-800 flex flex-wrap items-center justify-between gap-4 shrink-0 text-xs">
           <div className="flex items-center gap-3">
-            <span className="text-slate-400 font-medium">Vergleichen mit:</span>
+            <span className="text-slate-400 font-medium">{t('compare.compareWithLabel')}</span>
             <div className="relative">
               <select
                 value={selectedFilename}
@@ -364,7 +364,7 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
                 disabled={isLoading}
                 className="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-200 focus:outline-none focus:border-sky-500 text-xs pr-8"
               >
-                <option value="">-- Gespeichertes Projekt / Backup wählen --</option>
+                <option value="">{t('compare.selectCompareProject')}</option>
                 {availableProjects.map((p) => (
                   <option key={p.filename} value={p.filename}>
                     {p.name} ({new Date(p.modified_at).toLocaleDateString()})
@@ -373,21 +373,21 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
               </select>
             </div>
 
-            <span className="text-slate-500 text-[11px]">oder</span>
+            <span className="text-slate-500 text-[11px]">{t('compare.orSeparator')}</span>
 
             <label className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700/80 text-slate-300 rounded-lg border border-slate-700 cursor-pointer transition-colors">
               <Upload className="w-3.5 h-3.5" />
-              <span>Projektdatei hochladen...</span>
+              <span>{t('compare.uploadProjectFile')}</span>
               <input type="file" accept=".json" onChange={handleFileUpload} className="hidden" />
             </label>
 
-            <span className="text-slate-500 text-[11px]">oder</span>
+            <span className="text-slate-500 text-[11px]">{t('compare.orSeparator')}</span>
 
             {/* Live Hardware Device Selector */}
             <div className="flex items-center gap-1.5">
               <span className="text-sky-400 font-semibold flex items-center gap-1">
                 <Cpu className="w-3.5 h-3.5" />
-                <span>Live-Aktor vom Bus:</span>
+                <span>{t('compare.liveActorFromBus')}</span>
               </span>
               <select
                 value={selectedLiveDeviceId}
@@ -395,7 +395,7 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
                 disabled={isLoading}
                 className="bg-slate-800 border border-sky-500/40 rounded-lg px-3 py-1.5 text-sky-200 focus:outline-none focus:border-sky-400 text-xs font-mono"
               >
-                <option value="">-- Physisches Gerät wählen --</option>
+                <option value="">{t('compare.selectPhysicalDeviceOpt')}</option>
                 {currentProject?.devices.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.individual_address} - {d.name} ({d.model})
@@ -411,13 +411,13 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
                 onClick={() => selectAllDiffs(diff)}
                 className="px-2.5 py-1 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded text-[11px] transition-colors"
               >
-                Alle auswählen
+                {t('compare.selectAllBtn')}
               </button>
               <button
                 onClick={deselectAll}
                 className="px-2.5 py-1 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded text-[11px] transition-colors"
               >
-                Keine auswählen
+                {t('compare.deselectAllBtn')}
               </button>
             </div>
           )}
@@ -445,14 +445,14 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
           {isLoading ? (
             <div className="flex-1 flex flex-col items-center justify-center text-slate-400 gap-3">
               <RefreshCw className="w-8 h-8 animate-spin text-sky-400" />
-              <p className="text-sm">Analysiere Projektunterschiede...</p>
+              <p className="text-sm">{t('compare.analyzingDiffs')}</p>
             </div>
           ) : !diff ? (
             <div className="flex-1 flex flex-col items-center justify-center text-slate-500 gap-3 p-8 text-center">
               <FolderOpen className="w-12 h-12 text-slate-600 stroke-1" />
-              <h3 className="text-sm font-semibold text-slate-300">Kein Vergleichsprojekt ausgewählt</h3>
+              <h3 className="text-sm font-semibold text-slate-300">{t('compare.noProjectSelected')}</h3>
               <p className="text-xs max-w-md text-slate-500">
-                Wähle oben ein vorhandenes Projekt oder lade eine Sicherung hoch, um Differenzen in Gruppenadressen, Geräten, Parametern und KO-Verknüpfungen granular zu vergleichen.
+                {t('compare.noProjectSelectedDesc')}
               </p>
             </div>
           ) : (
@@ -461,15 +461,15 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
               <div className="px-6 py-2.5 bg-slate-950/40 border-b border-slate-800 flex items-center justify-between text-xs">
                 <div className="flex items-center gap-3">
                   <span className="font-semibold text-slate-200">
-                    {diff.total_differences} Unterschiede gefunden
+                    {t('compare.differencesFoundCount', { count: diff.total_differences })}
                   </span>
                   <span className="text-slate-500">•</span>
                   <span className="text-slate-400">
-                    Basis: <strong className="text-slate-300">{diff.base_project_name}</strong>
+                    {t('compare.baseLabel')} <strong className="text-slate-300">{diff.base_project_name}</strong>
                   </span>
                   <ArrowRight className="w-3.5 h-3.5 text-slate-500" />
                   <span className="text-slate-400">
-                    Vergleich: <strong className="text-sky-300">{diff.compare_project_name}</strong>
+                    {t('compare.compareLabel')} <strong className="text-sky-300">{diff.compare_project_name}</strong>
                   </span>
                 </div>
 
@@ -483,7 +483,7 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    Gruppenadressen ({diff.group_addresses.length})
+                    {t('compare.tabGasCount', { count: diff.group_addresses.length })}
                   </button>
                   <button
                     onClick={() => setActiveTab('devices')}
@@ -493,7 +493,7 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    Geräte ({diff.devices.length})
+                    {t('compare.tabDevicesCount', { count: diff.devices.length })}
                   </button>
                   <button
                     onClick={() => setActiveTab('parameters')}
@@ -503,7 +503,7 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    Parameter ({diff.parameters.length})
+                    {t('compare.tabParamsCount', { count: diff.parameters.length })}
                   </button>
                   <button
                     onClick={() => setActiveTab('kos')}
@@ -513,7 +513,7 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    KO-Links ({diff.ko_links.length})
+                    {t('compare.tabKoLinksCount', { count: diff.ko_links.length })}
                   </button>
                 </div>
               </div>
@@ -523,7 +523,7 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
                 {activeTab === 'gas' && (
                   <div className="space-y-1.5">
                     {diff.group_addresses.length === 0 ? (
-                      <p className="text-xs text-slate-500 py-4 text-center">Keine Unterschiede bei Gruppenadressen.</p>
+                      <p className="text-xs text-slate-500 py-4 text-center">{t('compare.noDifferencesGas')}</p>
                     ) : (
                       diff.group_addresses.map((ga) => {
                         const isSelected = selectedGas.has(ga.address)
@@ -575,7 +575,11 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
                                 {ga.status === 'Added' && <Plus className="w-3 h-3" />}
                                 {ga.status === 'Deleted' && <Trash2 className="w-3 h-3" />}
                                 {ga.status === 'Modified' && <Edit2 className="w-3 h-3" />}
-                                {ga.status === 'Added' ? 'Neu' : ga.status === 'Deleted' ? 'Entfernt' : 'Geändert'}
+                                {ga.status === 'Added'
+                                  ? t('compare.statusAdded')
+                                  : ga.status === 'Deleted'
+                                  ? t('compare.statusDeleted')
+                                  : t('compare.statusModified')}
                               </span>
                             </div>
                           </div>
@@ -588,7 +592,7 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
                 {activeTab === 'devices' && (
                   <div className="space-y-1.5">
                     {diff.devices.length === 0 ? (
-                      <p className="text-xs text-slate-500 py-4 text-center">Keine Unterschiede bei Geräten.</p>
+                      <p className="text-xs text-slate-500 py-4 text-center">{t('compare.noDifferencesDevices')}</p>
                     ) : (
                       diff.devices.map((dev) => {
                         const isSelected = selectedDevices.has(dev.individual_address)
@@ -631,7 +635,11 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
                                   : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
                               }`}
                             >
-                              {dev.status === 'Added' ? 'Neu' : dev.status === 'Deleted' ? 'Entfernt' : 'Geändert'}
+                              {dev.status === 'Added'
+                                ? t('compare.statusAdded')
+                                : dev.status === 'Deleted'
+                                ? t('compare.statusDeleted')
+                                : t('compare.statusModified')}
                             </span>
                           </div>
                         )
@@ -643,7 +651,7 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
                 {activeTab === 'parameters' && (
                   <div className="space-y-1.5">
                     {diff.parameters.length === 0 ? (
-                      <p className="text-xs text-slate-500 py-4 text-center">Keine abweichenden Parameterwerte.</p>
+                      <p className="text-xs text-slate-500 py-4 text-center">{t('compare.noDifferencesParams')}</p>
                     ) : (
                       diff.parameters.map((p) => {
                         const key = `${p.device_address}:${p.param_id}`
@@ -676,11 +684,11 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
 
                             <div className="flex items-center gap-3 text-xs font-mono">
                               <span className="px-2 py-0.5 rounded bg-slate-950 text-slate-400 border border-slate-800">
-                                {p.value_base || '(leer)'}
+                                {p.value_base || t('compare.emptyVal')}
                               </span>
                               <ArrowRight className="w-3.5 h-3.5 text-slate-500" />
                               <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-bold">
-                                {p.value_compare || '(leer)'}
+                                {p.value_compare || t('compare.emptyVal')}
                               </span>
                             </div>
                           </div>
@@ -693,7 +701,7 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
                 {activeTab === 'kos' && (
                   <div className="space-y-1.5">
                     {diff.ko_links.length === 0 ? (
-                      <p className="text-xs text-slate-500 py-4 text-center">Keine geänderten KO-Verknüpfungen.</p>
+                      <p className="text-xs text-slate-500 py-4 text-center">{t('compare.noDifferencesKos')}</p>
                     ) : (
                       diff.ko_links.map((k) => {
                         const key = `${k.device_address}:${k.ko_number}`
@@ -726,11 +734,11 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
 
                             <div className="flex items-center gap-3 text-xs font-mono">
                               <span className="px-2 py-0.5 rounded bg-slate-950 text-slate-400 border border-slate-800">
-                                {k.gas_base.join(', ') || 'Keine GA'}
+                                {k.gas_base.join(', ') || t('compare.noGaLinked')}
                               </span>
                               <ArrowRight className="w-3.5 h-3.5 text-slate-500" />
                               <span className="px-2 py-0.5 rounded bg-sky-500/10 text-sky-300 border border-sky-500/20 font-bold">
-                                {k.gas_compare.join(', ') || 'Keine GA'}
+                                {k.gas_compare.join(', ') || t('compare.noGaLinked')}
                               </span>
                             </div>
                           </div>
@@ -750,7 +758,7 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
             onClick={onClose}
             className="px-4 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors"
           >
-            Schließen
+            {t('common.close')}
           </button>
 
           {diff && (
@@ -767,8 +775,8 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
                 )}
                 <span>
                   {selectedLiveDeviceId
-                    ? 'Ausgewählte Werte in Projekt übernehmen'
-                    : 'Ausgewählte Differenzen übernehmen'}
+                    ? t('compare.applyLiveValuesBtn')
+                    : t('compare.applySelectedDiffs')}
                 </span>
               </button>
 
@@ -779,8 +787,8 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
               >
                 <span>
                   {selectedLiveDeviceId
-                    ? 'Alle Hardware-Werte übernehmen'
-                    : 'Alles zusammenführen (Merge All)'}
+                    ? t('compare.applyAllHardwareBtn')
+                    : t('compare.mergeAll')}
                 </span>
               </button>
             </div>

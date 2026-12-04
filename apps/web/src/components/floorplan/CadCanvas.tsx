@@ -24,6 +24,7 @@ import {
   Shield,
   Layers,
 } from 'lucide-react'
+import { useTranslation } from '../../i18n/I18nContext'
 
 export type CadTool = 'select' | 'wall_outer' | 'wall_inner' | 'door' | 'window' | 'widget'
 
@@ -56,6 +57,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onTriggerGa,
   latestTelegrams = [],
 }) => {
+  const { t } = useTranslation()
   const containerRef = useRef<HTMLDivElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
 
@@ -339,14 +341,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         <button
           onClick={() => setZoom((z) => Math.min(z * 1.25, 4))}
           className="p-2 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
-          title="Vergrößern (+)"
+          title={t('floorplan.zoomInTooltip')}
         >
           <ZoomIn className="w-4 h-4" />
         </button>
         <button
           onClick={() => setZoom((z) => Math.max(z * 0.8, 0.25))}
           className="p-2 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
-          title="Verkleinern (-)"
+          title={t('floorplan.zoomOutTooltip')}
         >
           <ZoomOut className="w-4 h-4" />
         </button>
@@ -356,7 +358,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             setPan({ x: 100, y: 100 })
           }}
           className="p-2 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
-          title="Ansicht zurücksetzen"
+          title={t('floorplan.resetViewTooltip')}
         >
           <Maximize2 className="w-4 h-4" />
         </button>

@@ -27,7 +27,7 @@ export const AstroBlockNodeComponent: React.FC<AstroBlockNodeProps> = ({ data })
   const temp = state.temp ?? 22.4
   const azimuth = state.calculated_azimuth ?? 183.4
   const elevation = state.calculated_elevation ?? 60.9
-  const solarDir = state.solar_direction ?? 'Süd (S)'
+  const solarDir = state.solar_direction ?? t('nodes.astro.defaultSolarDir')
   const targetPos = state.target_pos ?? 0
 
   const getGa = (pinId: string) => {
@@ -120,19 +120,19 @@ export const AstroBlockNodeComponent: React.FC<AstroBlockNodeProps> = ({ data })
           <div>
             <div className="text-[10px] text-slate-400 uppercase font-semibold">{t('nodes.astro.elevation')}</div>
             <div className="text-sm font-bold text-sky-400 font-mono mt-0.5">{elevation}°</div>
-            <div className="text-[9px] text-slate-500">über Horizont</div>
+            <div className="text-[9px] text-slate-500">{t('nodes.astro.aboveHorizon')}</div>
           </div>
           <div>
-            <div className="text-[10px] text-slate-400 uppercase font-semibold">Soll-Position</div>
+            <div className="text-[10px] text-slate-400 uppercase font-semibold">{t('nodes.astro.targetPosition')}</div>
             <div className="text-sm font-bold text-emerald-400 font-mono mt-0.5">{targetPos}%</div>
-            <div className="text-[9px] text-slate-500">Behanghöhe</div>
+            <div className="text-[9px] text-slate-500">{t('nodes.astro.curtainHeight')}</div>
           </div>
         </div>
 
         {/* Live Weather Metrics (Bresser 7in1 Integration) */}
         <div>
           <div className="text-[10px] uppercase tracking-wider font-bold text-slate-400 mb-2 flex items-center justify-between">
-            <span>Bresser Wetterstation</span>
+            <span>Bresser {t('nodes.astro.weatherStation')}</span>
             <span className="text-emerald-400 font-mono text-[9px]">GAs 0/0/1 - 0/0/9</span>
           </div>
 
@@ -143,7 +143,7 @@ export const AstroBlockNodeComponent: React.FC<AstroBlockNodeProps> = ({ data })
             }`}>
               <div className="flex items-center gap-1.5">
                 <Wind className="w-3.5 h-3.5 text-sky-400" />
-                <span className="text-xs">Wind</span>
+                <span className="text-xs">{t('nodes.astro.windLabel')}</span>
               </div>
               <span className="font-mono text-xs font-bold">{windSpeed.toFixed(1)} m/s</span>
             </div>
@@ -152,7 +152,7 @@ export const AstroBlockNodeComponent: React.FC<AstroBlockNodeProps> = ({ data })
             <div className="p-2 rounded-xl border border-slate-800 bg-slate-900/60 flex items-center justify-between text-slate-300">
               <div className="flex items-center gap-1.5">
                 <Sun className="w-3.5 h-3.5 text-amber-400" />
-                <span className="text-xs">Helligkeit</span>
+                <span className="text-xs">{t('nodes.astro.brightnessLabel')}</span>
               </div>
               <span className="font-mono text-xs font-bold">{(lux / 1000).toFixed(0)}k Lux</span>
             </div>
@@ -163,15 +163,15 @@ export const AstroBlockNodeComponent: React.FC<AstroBlockNodeProps> = ({ data })
             }`}>
               <div className="flex items-center gap-1.5">
                 <CloudRain className="w-3.5 h-3.5 text-blue-400" />
-                <span className="text-xs">Regen</span>
+                <span className="text-xs">{t('nodes.astro.rainLabel')}</span>
               </div>
-              <span className="font-mono text-xs font-bold">{rain ? 'Ja' : 'Nein'}</span>
+              <span className="font-mono text-xs font-bold">{rain ? t('nodes.astro.yesLabel') : t('nodes.astro.noLabel')}</span>
             </div>
 
             {/* Temp */}
             <div className="p-2 rounded-xl border border-slate-800 bg-slate-900/60 flex items-center justify-between text-slate-300">
               <div className="flex items-center gap-1.5">
-                <span className="text-xs">🌡️ Temp</span>
+                <span className="text-xs">🌡️ {t('nodes.astro.tempLabel')}</span>
               </div>
               <span className="font-mono text-xs font-bold">{temp.toFixed(1)} °C</span>
             </div>
@@ -207,7 +207,7 @@ export const AstroBlockNodeComponent: React.FC<AstroBlockNodeProps> = ({ data })
             }`}
           >
             <Sun className="w-3.5 h-3.5" />
-            <span>{isSunProtecting ? 'Wolke (15k Lux)' : 'Sonne (55k Lux)'}</span>
+            <span>{isSunProtecting ? t('nodes.astro.cloudPresetBtn') : t('nodes.astro.sunPresetBtn')}</span>
           </button>
         </div>
       </div>

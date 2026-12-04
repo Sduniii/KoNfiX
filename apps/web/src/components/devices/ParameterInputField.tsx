@@ -1,6 +1,7 @@
 import React, { useState, useId } from 'react'
 import { DeviceParameter } from '../../types/knx'
 import { AlertCircle } from 'lucide-react'
+import { useTranslation } from '../../i18n/I18nContext'
 
 interface ParameterInputFieldProps {
   param: DeviceParameter
@@ -19,6 +20,7 @@ export const ParameterInputField: React.FC<ParameterInputFieldProps> = ({
   compact = false,
   className = '',
 }) => {
+  const { t } = useTranslation()
   const inputId = useId()
   const [isFocused, setIsFocused] = useState(false)
 
@@ -133,8 +135,8 @@ export const ParameterInputField: React.FC<ParameterInputFieldProps> = ({
     } else if (max !== undefined) {
       return `≤ ${max} ${param.suffix || ''}`.trim()
     }
-    return isStrictlyInteger ? 'Ganzzahl' : undefined
-  }, [min, max, param.suffix, isStrictlyInteger])
+    return isStrictlyInteger ? t('parameters.integerLabel') : undefined
+  }, [min, max, param.suffix, isStrictlyInteger, t])
 
   return (
     <div className={`relative ${compact ? 'w-full' : 'w-36 shrink-0'} ${className}`}>
@@ -160,9 +162,9 @@ export const ParameterInputField: React.FC<ParameterInputFieldProps> = ({
           placeholder={param.default_value}
           title={
             isStrictlyInteger
-              ? `Nur ganzzahlige Werte erlaubt${rangeInfo ? ` (${rangeInfo})` : ''}`
+              ? t('parameters.integerAllowedTooltip', { range: rangeInfo ? ` (${rangeInfo})` : '' })
               : rangeInfo
-              ? `Erlaubter Bereich: ${rangeInfo}`
+              ? t('parameters.allowedRangeTooltip', { range: rangeInfo })
               : undefined
           }
         />
@@ -180,12 +182,12 @@ export const ParameterInputField: React.FC<ParameterInputFieldProps> = ({
           <AlertCircle className="w-3 h-3 text-rose-400 shrink-0" />
           <span>
             {hasDecimalWhenInteger
-              ? 'Keine Kommazahlen erlaubt'
+              ? t('parameters.errNoDecimals')
               : isOutOfMin
-              ? `Min. ${min} ${param.suffix || ''}`
+              ? t('parameters.errMinVal', { min: String(min), suffix: param.suffix ? ` ${param.suffix}` : '' })
               : isOutOfMax
-              ? `Max. ${max} ${param.suffix || ''}`
-              : 'Ungültiger Wert'}
+              ? t('parameters.errMaxVal', { max: String(max), suffix: param.suffix ? ` ${param.suffix}` : '' })
+              : t('parameters.errInvalidValue')}
           </span>
         </div>
       )}
@@ -193,7 +195,7 @@ export const ParameterInputField: React.FC<ParameterInputFieldProps> = ({
       {/* Subtle range tooltip on focus when valid */}
       {!isInvalid && isFocused && rangeInfo && (
         <div className="absolute right-0 -bottom-5 z-20 text-[9px] text-slate-400 font-mono bg-slate-900/90 px-1 py-0.2 rounded border border-slate-800 whitespace-nowrap">
-          {rangeInfo} {isStrictlyInteger ? '(Ganzzahl)' : ''}
+          {rangeInfo} {isStrictlyInteger ? `(${t('parameters.integerLabel')})` : ''}
         </div>
       )}
     </div>

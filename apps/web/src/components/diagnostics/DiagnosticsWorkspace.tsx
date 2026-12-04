@@ -228,7 +228,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
       await startLineScan(line, scanStart, scanEnd)
       refreshResults()
     } catch (err: any) {
-      alert(`Fehler beim Starten des Linien-Scans: ${err.message}`)
+      alert(t('diagnostics.errStartScan', { message: err.message }))
     }
   }
 
@@ -238,7 +238,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
       await stopLineScan()
       refreshResults()
     } catch (err: any) {
-      alert(`Fehler beim Stoppen des Scans: ${err.message}`)
+      alert(t('diagnostics.errStopScan', { message: err.message }))
     }
   }
 
@@ -252,7 +252,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
         setSelectedAddress(devs[0].address)
       }
     } catch (err: any) {
-      alert(`Fehler bei Programmiermodus-Suche: ${err.message}`)
+      alert(t('diagnostics.errProgModeSearch', { message: err.message }))
     } finally {
       setIsScanningProgMode(false)
     }
@@ -293,7 +293,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
   // Program Address Handler (via 6-Byte Serial Number)
   const handleExecuteProgramBySerial = async () => {
     if (!programSerialNumber.trim()) {
-      setProgramResult({ success: false, message: 'Bitte geben Sie die 6-Byte KNX-Seriennummer des Geräts ein (z. B. 00:83:7B:40:02:85)' })
+      setProgramResult({ success: false, message: t('diagnostics.errSerialMissing') })
       return
     }
     setIsProgramming(true)
@@ -306,7 +306,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
         onReloadProject()
       }
     } catch (err: any) {
-      setProgramResult({ success: false, message: err.message || 'Fehler beim Programmieren per Seriennummer' })
+      setProgramResult({ success: false, message: err.message || t('diagnostics.errProgramBySerial') })
     } finally {
       setIsProgramming(false)
     }
@@ -316,16 +316,16 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
   const handleLocateSelectedDevice = async () => {
     if (!selectedAddress) return
     setIsLocating(true)
-    setLocateStatus('Blink-Signal wird gesendet (5s)...')
+    setLocateStatus(t('diagnostics.locateSendingStatus'))
     try {
       const res = await locateDevice(selectedAddress, 5)
-      setLocateStatus(res.message || 'Blink-Signal aktiv')
+      setLocateStatus(res.message || t('diagnostics.locateActiveStatus'))
       setTimeout(() => {
         setLocateStatus(null)
         setIsLocating(false)
       }, 5000)
     } catch (err: any) {
-      setLocateStatus(`Fehler: ${err.message}`)
+      setLocateStatus(`${t('common.error')}: ${err.message}`)
       setTimeout(() => {
         setLocateStatus(null)
         setIsLocating(false)
@@ -418,7 +418,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
             <h1 className="text-sm font-bold text-slate-100 flex items-center gap-2">
               <span>{t('diagnostics.title')}</span>
               <span className="text-[10px] bg-sky-500/20 text-sky-400 border border-sky-500/30 px-2 py-0.5 rounded-full font-mono">
-                KNX Management Layer
+                {t('diagnostics.managementLayerBadge')}
               </span>
             </h1>
             <p className="text-xs text-slate-400">
@@ -430,21 +430,21 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
         {/* Scan Controls */}
         <div className="flex items-center gap-3">
           <div className="flex items-center bg-slate-950 px-2.5 py-1 rounded-lg border border-slate-800 text-xs gap-2">
-            <span className="text-slate-400 font-medium">Linie:</span>
+            <span className="text-slate-400 font-medium">{t('diagnostics.lineLabel')}</span>
             <select
               value={line}
               onChange={(e) => setLine(e.target.value)}
               className="bg-transparent text-slate-200 font-mono font-bold focus:outline-none cursor-pointer"
             >
-              <option value="1.1" className="bg-slate-900 text-slate-200">1.1 (Hauptlinie EG/OG)</option>
-              <option value="1.0" className="bg-slate-900 text-slate-200">1.0 (Bereichslinie)</option>
-              <option value="1.2" className="bg-slate-900 text-slate-200">1.2 (Sublinie)</option>
-              <option value="1.3" className="bg-slate-900 text-slate-200">1.3 (Außenbereich)</option>
+              <option value="1.1" className="bg-slate-900 text-slate-200">{t('diagnostics.line11Option')}</option>
+              <option value="1.0" className="bg-slate-900 text-slate-200">{t('diagnostics.line10Option')}</option>
+              <option value="1.2" className="bg-slate-900 text-slate-200">{t('diagnostics.line12Option')}</option>
+              <option value="1.3" className="bg-slate-900 text-slate-200">{t('diagnostics.line13Option')}</option>
             </select>
           </div>
 
           <div className="flex items-center bg-slate-950 px-2.5 py-1 rounded-lg border border-slate-800 text-xs gap-1.5 font-mono">
-            <span className="text-slate-400">Bereich:</span>
+            <span className="text-slate-400">{t('diagnostics.rangeLabel')}</span>
             <input
               type="number"
               min={1}
@@ -470,7 +470,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
               className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-rose-600/20 transition-all cursor-pointer"
             >
               <Square className="w-3.5 h-3.5 fill-current" />
-              <span>Scan stoppen</span>
+              <span>{t('diagnostics.stopScan')}</span>
             </button>
           ) : (
             <button
@@ -478,7 +478,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
               className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-sky-600/20 transition-all cursor-pointer"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
-              <span>Linie scannen</span>
+              <span>{t('diagnostics.scanLineBtn')}</span>
             </button>
           )}
 
@@ -490,14 +490,14 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                 ? 'bg-slate-800 text-slate-500 border-slate-700'
                 : 'bg-slate-800/80 hover:bg-slate-800 text-amber-300 border-amber-500/30 hover:border-amber-500/60'
             }`}
-            title="Prüft per Broadcast A_IndividualAddress_Read, welche Geräte im Programmiermodus sind (LED an)"
+            title={t('diagnostics.searchProgButtonTooltip')}
           >
             {isScanningProgMode ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
             ) : (
               <Radio className="w-3.5 h-3.5 text-amber-400" />
             )}
-            <span>Prog-Taste suchen</span>
+            <span>{t('diagnostics.searchProgBtn')}</span>
           </button>
 
           <button
@@ -508,14 +508,14 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                 ? 'bg-rose-950/60 border-rose-500/50 text-rose-300 hover:bg-rose-900/60'
                 : 'bg-slate-800/80 hover:bg-slate-800 text-slate-300 border-slate-700/80'
             }`}
-            title="Prüft das gesamte Projekt und den Bus-Scan auf doppelt belegte physikalische Adressen"
+            title={t('diagnostics.checkCollisionTooltip')}
           >
             {isCheckingCollisions ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
             ) : (
               <ShieldCheck className={`w-3.5 h-3.5 ${collisions.length > 0 ? 'text-rose-400' : 'text-emerald-400'}`} />
             )}
-            <span>Kollisionen {collisions.length > 0 ? `(${collisions.length})` : ''}</span>
+            <span>{t('diagnostics.collisionsBtn')} {collisions.length > 0 ? `(${collisions.length})` : ''}</span>
           </button>
 
           <button
@@ -523,7 +523,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
             className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-emerald-600/20 transition-all cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Adresse programmieren</span>
+            <span>{t('diagnostics.programAddressBtn')}</span>
           </button>
         </div>
       </div>
@@ -535,7 +535,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
             <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
             <div>
               <span className="font-bold text-rose-300">
-                Achtung: {collisions.length} Adresskollision(en) erkannt!
+                {t('diagnostics.collisionsAlert', { count: collisions.length })}
               </span>
               <span className="ml-2 text-rose-200/90 font-mono">
                 {collisions.map((c) => `${c.address} (${c.device_names.join(' / ')})`).join(' • ')}
@@ -548,7 +548,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
             }}
             className="px-2.5 py-1 rounded bg-rose-800/80 hover:bg-rose-700 text-white font-semibold text-[11px] transition-colors cursor-pointer"
           >
-            Zur ersten Kollision
+            {t('diagnostics.gotoFirstCollision')}
           </button>
         </div>
       )}
@@ -558,7 +558,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
         <div className="bg-indigo-950/40 border-b border-indigo-500/20 px-6 py-2 flex items-center gap-3 text-xs text-indigo-300">
           <Activity className="w-3.5 h-3.5 shrink-0 text-indigo-400" />
           <span>
-            <strong>{projectDevicesOnLine.length} Projektgeräte</strong> auf Linie {line} — klicke „Linie scannen" für Live-Status vom physischen KNX-Bus.
+            {t('diagnostics.offlineDevicesBanner', { count: projectDevicesOnLine.length, line })}
           </span>
         </div>
       )}
@@ -569,13 +569,13 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
           <div className="flex items-center gap-3 text-amber-200 text-xs">
             <span className="w-3 h-3 rounded-full bg-rose-500 animate-ping shrink-0" />
             <span className="font-bold text-amber-300">
-              {progModeDevices.length} Gerät im Programmiermodus aktiv!
+              {t('diagnostics.progModeActiveAlert', { count: progModeDevices.length })}
             </span>
             <span className="text-amber-300/80 font-mono">
-              Adresse: {progModeDevices.map((d) => d.address).join(', ')}
+              {t('diagnostics.addressListLabel', { addresses: progModeDevices.map((d) => d.address).join(', ') })}
             </span>
             <span className="text-amber-400/60">
-              (Erkannt um {progModeDevices[0].detected_at})
+              {t('diagnostics.detectedAtLabel', { time: progModeDevices[0].detected_at })}
             </span>
           </div>
 
@@ -586,7 +586,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
             }}
             className="px-3 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1 cursor-pointer transition-colors"
           >
-            <span>Jetzt physikalische Adresse zuweisen</span>
+            <span>{t('diagnostics.programSelectedAddress')}</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -601,7 +601,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
             {/* Scan Progress Bar */}
             <div className="flex-1 min-w-[240px] flex items-center gap-3">
               <span className="text-slate-400 font-medium whitespace-nowrap">
-                {progress?.is_running ? 'Scan läuft...' : 'Bereit'}
+                {progress?.is_running ? t('diagnostics.scanRunning') : t('diagnostics.readyStatus')}
               </span>
               <div className="flex-1 h-2 rounded-full bg-slate-950 overflow-hidden border border-slate-800">
                 <div
@@ -618,25 +618,25 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
             <div className="flex items-center gap-4 text-[11px] font-medium">
               <div className="flex items-center gap-1.5">
                 <span className="w-3 h-3 rounded bg-emerald-500/25 border border-emerald-500" />
-                <span className="text-emerald-300">Online auf Bus ({liveOccupiedCount})</span>
+                <span className="text-emerald-300">{t('diagnostics.onlineOnBusLegend', { count: liveOccupiedCount })}</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="w-3 h-3 rounded bg-indigo-950/60 border border-indigo-500/70" />
-                <span className="text-indigo-300">Im Projekt ({projectDevicesOnLine.length})</span>
+                <span className="text-indigo-300">{t('diagnostics.inProjectLegend', { count: projectDevicesOnLine.length })}</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="w-3 h-3 rounded bg-sky-500/20 border border-sky-500/60" />
-                <span className="text-sky-300">Gateway (1.1.252)</span>
+                <span className="text-sky-300">{t('diagnostics.gatewayLegend')}</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="w-3 h-3 rounded bg-slate-900 border border-slate-800" />
-                <span className="text-slate-400">Frei ({Math.max(0, 255 - projectDevicesOnLine.length - (line === '1.1' ? 1 : 0))})</span>
+                <span className="text-slate-400">{t('diagnostics.freeLegend', { count: Math.max(0, 255 - projectDevicesOnLine.length - (line === '1.1' ? 1 : 0)) })}</span>
               </div>
               {progress?.current_address && (
                 <div className="flex items-center gap-1.5">
                   <span className="w-3 h-3 rounded bg-amber-500/30 border border-amber-500 animate-pulse" />
                   <span className="text-amber-300 font-mono">
-                    Scanne {progress.current_address}
+                    {t('diagnostics.scanningAddress', { address: progress.current_address })}
                   </span>
                 </div>
               )}
@@ -671,7 +671,15 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                 }
 
                 const displayName = projDev ? `${projDev.name} (${projDev.model})` : info?.device_name || (isGw ? 'KNX IP Interface' : '')
-                const statusTooltip = isProg ? 'Im Programmiermodus' : isGw ? 'IP Interface / Gateway' : isOnline ? `Online (${info?.rtt_ms ? `${info.rtt_ms}ms` : 'Bus'})` : isProj ? 'Im Projekt projektiert' : 'Frei'
+                const statusTooltip = isProg
+                  ? t('diagnostics.statusTooltipProg')
+                  : isGw
+                  ? t('diagnostics.statusTooltipGw')
+                  : isOnline
+                  ? t('diagnostics.statusTooltipOnline', { rtt: info?.rtt_ms ? `${info.rtt_ms}ms` : 'Bus' })
+                  : isProj
+                  ? t('diagnostics.statusTooltipProj')
+                  : t('diagnostics.statusTooltipFree')
 
                 return (
                   <button
@@ -706,11 +714,11 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
         <div className="w-96 border-l border-slate-800 bg-slate-900/70 p-6 flex flex-col gap-6 overflow-y-auto">
           <div>
             <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">
-              Adress-Details
+              {t('diagnostics.addressDetailsTitle')}
             </h2>
             <div className="flex items-center justify-between">
               <span className="text-2xl font-black font-mono text-slate-100">
-                {selectedAddress || 'Keine Adresse'}
+                {selectedAddress || t('diagnostics.noAddressSelected')}
               </span>
               <span
                 className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
@@ -724,12 +732,12 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                 }`}
               >
                 {selectedInfo?.status === 'Gateway' || selectedAddress === '1.1.252'
-                  ? 'IP Gateway'
+                  ? t('diagnostics.statusIpGateway')
                   : deviceDetail?.reachable || (selectedInfo?.status === 'Occupied' && (selectedInfo?.rtt_ms != null || selectedInfo?.last_seen?.includes('Online')))
-                  ? 'Online auf Bus'
+                  ? t('diagnostics.statusOnlineOnBus')
                   : selectedProjDevice || selectedInfo?.status === 'Occupied'
-                  ? 'Im Projekt projektiert'
-                  : 'Frei'}
+                  ? t('diagnostics.statusTooltipProj')
+                  : t('diagnostics.statusTooltipFree')}
               </span>
             </div>
           </div>
@@ -741,7 +749,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
               <div className="bg-indigo-950/40 p-3.5 rounded-xl border border-indigo-500/30">
                 <div className="text-[11px] text-indigo-400 font-semibold mb-1 flex items-center gap-1.5">
                   <Cpu className="w-3.5 h-3.5" />
-                  <span>Projektiertes KNX-Gerät</span>
+                  <span>{t('diagnostics.configuredKnxDevice')}</span>
                 </div>
                 <div className="text-sm font-bold text-slate-100">
                   {selectedProjDevice.name}
@@ -754,7 +762,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
 
             <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
               <div className="text-[11px] text-slate-500 font-medium mb-1">
-                Hersteller & Modell
+                {t('diagnostics.manufacturerAndModel')}
               </div>
               <div className="text-xs font-semibold text-slate-200">
                 {selectedProjDevice ? (
@@ -768,48 +776,48 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                 ) : selectedInfo?.manufacturer ? (
                   selectedInfo.manufacturer
                 ) : (
-                  <span className="text-slate-500">Unbekannt / Unbelegt</span>
+                  <span className="text-slate-500">{t('diagnostics.unoccupied')}</span>
                 )}
               </div>
             </div>
 
             <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
               <div className="text-[11px] text-slate-500 font-medium mb-1">
-                Maskenversion (Gerätedeskriptor)
+                {t('diagnostics.maskVersion')} ({t('diagnostics.deviceDescriptor')})
               </div>
               <div className="text-xs font-mono font-semibold text-slate-200">
                 {loadingDetail ? (
                   <span className="text-slate-500 flex items-center gap-1.5">
                     <Loader2 className="w-3 h-3 animate-spin" />
-                    Lese Gerätedeskriptor...
+                    {t('diagnostics.readingDescriptor')}
                   </span>
                 ) : deviceDetail?.mask_version ? (
                   deviceDetail.mask_version
                 ) : selectedInfo?.mask_version ? (
                   `${selectedInfo.mask_version} ${selectedInfo.mask_version_hex ? `(${selectedInfo.mask_version_hex})` : ''}`
                 ) : selectedProjDevice ? (
-                  <span className="text-slate-300">System B (07B0h) • Projektiert</span>
+                  <span className="text-slate-300">{t('diagnostics.systemBConfigured')}</span>
                 ) : (
-                  <span className="text-slate-500">Keine Antwort / Unbelegt</span>
+                  <span className="text-slate-500">{t('diagnostics.noResponseUnoccupied')}</span>
                 )}
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
               <div className="bg-slate-950 p-3 rounded-xl border border-slate-800">
-                <div className="text-[10px] text-slate-500 font-medium">Antwortzeit (RTT)</div>
+                <div className="text-[10px] text-slate-500 font-medium">{t('diagnostics.rttLabel')}</div>
                 <div className="text-xs font-mono font-bold mt-0.5">
                   {loadingDetail ? (
                     <span className="text-slate-500 flex items-center gap-1">
                       <Loader2 className="w-3 h-3 animate-spin" />
-                      Messe...
+                      {t('diagnostics.measuringRtt')}
                     </span>
                   ) : deviceDetail?.rtt_ms != null ? (
                     <span className="text-sky-400">{deviceDetail.rtt_ms} ms</span>
                   ) : selectedInfo?.rtt_ms != null ? (
                     <span className="text-sky-400">{selectedInfo.rtt_ms} ms</span>
                   ) : selectedProjDevice ? (
-                    <span className="text-slate-500">Keine Antwort</span>
+                    <span className="text-slate-500">{t('diagnostics.noResponse')}</span>
                   ) : (
                     <span className="text-slate-600">—</span>
                   )}
@@ -817,12 +825,12 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
               </div>
 
               <div className="bg-slate-950 p-3 rounded-xl border border-slate-800">
-                <div className="text-[10px] text-slate-500 font-medium">Prog-Modus</div>
+                <div className="text-[10px] text-slate-500 font-medium">{t('diagnostics.progModeLabel')}</div>
                 <div className="text-xs font-bold mt-0.5">
                   {progModeDevices.some((d) => d.address === selectedAddress) ? (
-                    <span className="text-rose-400 animate-pulse">Aktiv (LED an)</span>
+                    <span className="text-rose-400 animate-pulse">{t('diagnostics.progModeActiveLed')}</span>
                   ) : (
-                    <span className="text-slate-400">Aus</span>
+                    <span className="text-slate-400">{t('diagnostics.progModeOff')}</span>
                   )}
                 </div>
               </div>
@@ -832,7 +840,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
               <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 flex items-center justify-between text-xs">
                 <div className="flex items-center gap-2 text-slate-400">
                   <Network className="w-4 h-4 text-indigo-400" />
-                  <span>Kommunikationsobjekte</span>
+                  <span>{t('inspector.communicationObjects')}</span>
                 </div>
                 <span className="font-mono font-bold text-indigo-300">
                   {selectedProjDevice.communication_objects?.length ?? 0} KOs
@@ -849,7 +857,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                 className="w-full py-2 px-3 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/40 border border-indigo-500/40 text-indigo-200 text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
                 <Cpu className="w-3.5 h-3.5 text-indigo-400" />
-                <span>Im Canvas-Editor anzeigen</span>
+                <span>{t('diagnostics.showInCanvasEditor')}</span>
               </button>
             )}
 
@@ -863,7 +871,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
               className="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 transition-all cursor-pointer"
             >
               <Sparkles className="w-4 h-4" />
-              <span>Auf diese Adresse programmieren</span>
+              <span>{t('diagnostics.programToThisAddress')}</span>
             </button>
 
             {/* Optical Locate / Blink Button */}
@@ -875,10 +883,10 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                   ? 'bg-amber-500/20 text-amber-300 border-amber-500/50 animate-pulse'
                   : 'bg-slate-800 hover:bg-slate-700 text-amber-300 border-amber-500/30 hover:border-amber-500/60'
               }`}
-              title="Lässt die Programmier-LED des Geräts 5 Sekunden optisch blinken zur schnellen Lokalisierung im Schaltschrank"
+              title={t('diagnostics.locateBlinkTooltip')}
             >
               <Eye className={`w-3.5 h-3.5 ${isLocating ? 'animate-bounce text-amber-400' : 'text-amber-400'}`} />
-              <span>{isLocating ? 'Gerät blinkt...' : 'Gerät lokalisieren (LED blinken)'}</span>
+              <span>{isLocating ? t('diagnostics.locatingBlinkBtn') : t('diagnostics.locateBlinkBtn')}</span>
             </button>
             {locateStatus && (
               <div className="text-[11px] text-center text-amber-300 font-medium py-1 px-2 rounded bg-amber-950/40 border border-amber-500/30">
@@ -919,7 +927,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
               className="w-full py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
             >
               <RotateCcw className={`w-3.5 h-3.5 ${loadingDetail ? 'animate-spin' : ''}`} />
-              <span>Geräte-Info erneut abfragen</span>
+              <span>{t('diagnostics.rereadDeviceInfo')}</span>
             </button>
           </div>
 
@@ -927,7 +935,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
           <div className="mt-auto bg-sky-950/30 p-3 rounded-xl border border-sky-500/20 text-[11px] text-sky-300/80 leading-relaxed flex items-start gap-2">
             <Info className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
             <span>
-              <strong>Tipp:</strong> Drücken Sie die Programmiertaste an einem KNX-Aktor (LED leuchtet rot), um ihn mit "Prog-Taste suchen" sofort zu lokalisieren und eine neue physikalische Adresse zu vergeben.
+              {t('diagnostics.tipHint')}
             </span>
           </div>
         </div>
@@ -944,10 +952,10 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-slate-100">
-                    Physikalische Adresse programmieren
+                    {t('diagnostics.progModalTitle')}
                   </h3>
                   <p className="text-xs text-slate-400">
-                    Schreibt Adresse via KNX cEMI ins Gerät
+                    {t('diagnostics.progModalSubtitle')}
                   </p>
                 </div>
               </div>
@@ -974,7 +982,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                 }`}
               >
                 <Radio className="w-3.5 h-3.5 text-amber-400" />
-                <span>Programmiertaste (LED)</span>
+                <span>{t('diagnostics.tabProgButton')}</span>
               </button>
               <button
                 type="button"
@@ -986,7 +994,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                 }`}
               >
                 <Hash className="w-3.5 h-3.5 text-sky-400" />
-                <span>Per Seriennummer</span>
+                <span>{t('diagnostics.tabSerialNumber')}</span>
               </button>
             </div>
 
@@ -997,7 +1005,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                   <div className="flex items-center justify-between text-xs font-semibold text-slate-300">
                     <span className="flex items-center gap-1.5">
                       <span className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center text-[10px] font-bold">1</span>
-                      <span>Programmiermodus am Gerät</span>
+                      <span>{t('diagnostics.stepProgModeTitle')}</span>
                     </span>
                     <button
                       type="button"
@@ -1006,14 +1014,14 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                       className="text-[11px] text-sky-400 hover:text-sky-300 flex items-center gap-1 transition-colors"
                     >
                       <RotateCcw className={`w-3 h-3 ${isScanningProgMode ? 'animate-spin' : ''}`} />
-                      <span>Erneut suchen</span>
+                      <span>{t('diagnostics.searchAgainBtn')}</span>
                     </button>
                   </div>
 
                   {isScanningProgMode ? (
                     <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center gap-2.5 text-xs text-slate-400">
                       <Loader2 className="w-4 h-4 text-sky-400 animate-spin shrink-0" />
-                      <span>Scanne KNX-Bus nach Geräten im Programmiermodus...</span>
+                      <span>{t('diagnostics.scanningBusProgMode')}</span>
                     </div>
                   ) : progModeDevices.length === 1 ? (
                     <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/40 flex items-center justify-between text-xs">
@@ -1021,10 +1029,10 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                         <div className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping" />
                         <div>
                           <div className="font-bold text-emerald-200">
-                            Gerät im Programmiermodus erkannt!
+                            {t('diagnostics.deviceInProgDetected')}
                           </div>
                           <div className="text-[11px] font-mono text-emerald-300/80 mt-0.5">
-                            Alte Adresse: <span className="font-bold text-white">{progModeDevices[0].address}</span>
+                            {t('diagnostics.oldAddressLabel')} <span className="font-bold text-white">{progModeDevices[0].address}</span>
                             {progModeDevices[0].mask_version && ` · ${progModeDevices[0].mask_version}`}
                           </div>
                         </div>
@@ -1035,9 +1043,9 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                     <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 flex items-start gap-2.5 text-xs text-rose-200">
                       <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
                       <div>
-                        <div className="font-bold">Mehrere Geräte im Programmiermodus ({progModeDevices.length})!</div>
+                        <div className="font-bold">{t('diagnostics.multipleProgDevicesTitle', { count: progModeDevices.length })}</div>
                         <div className="text-[11px] text-rose-300/80 mt-0.5">
-                          Gefunden: {progModeDevices.map((d) => d.address).join(', ')}. Bitte stellen Sie sicher, dass nur an genau einem Gerät die rote Taste aktiv ist.
+                          {t('diagnostics.multipleProgDevicesDesc', { addresses: progModeDevices.map((d) => d.address).join(', ') })}
                         </div>
                       </div>
                     </div>
@@ -1045,9 +1053,9 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                     <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-500/30 flex items-start gap-2.5 text-xs text-amber-200">
                       <div className="w-3.5 h-3.5 rounded-full bg-rose-500/80 shrink-0 mt-0.5 animate-pulse" />
                       <div>
-                        <div className="font-bold">Warten auf Tastendruck am Gerät</div>
+                        <div className="font-bold">{t('diagnostics.waitingForButtonTitle')}</div>
                         <div className="text-[11px] text-amber-300/80 mt-0.5">
-                          Drücken Sie die Programmiertaste am KNX-Gerät (rote LED muss leuchten), und klicken Sie anschließend auf „Erneut suchen“.
+                          {t('diagnostics.waitingForButtonDesc')}
                         </div>
                       </div>
                     </div>
@@ -1058,17 +1066,17 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                 <div className="space-y-2">
                   <div className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                     <span className="w-5 h-5 rounded-full bg-sky-500/20 text-sky-400 border border-sky-500/40 flex items-center justify-center text-[10px] font-bold">1</span>
-                    <span>Geräte-Seriennummer (6 Bytes)</span>
+                    <span>{t('diagnostics.serialNumberLabel')}</span>
                   </div>
                   <input
                     type="text"
                     value={programSerialNumber}
                     onChange={(e) => setProgramSerialNumber(e.target.value)}
-                    placeholder="00:83:7B:40:02:85 oder 00837B400285"
+                    placeholder={t('diagnostics.serialPlaceholder')}
                     className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-lg px-3 py-2 text-sm font-mono text-slate-100 focus:outline-none transition-colors"
                   />
                   <p className="text-[11px] text-slate-400 leading-relaxed">
-                    Programmierung ohne Tastendruck via Broadcast <code>A_IndividualAddress_SerialNumber_Write</code> nach KNX-Spezifikation.
+                    {t('diagnostics.serialHint')}
                   </p>
                 </div>
               )}
@@ -1077,7 +1085,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
               <div className="space-y-2">
                 <div className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                   <span className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center text-[10px] font-bold">2</span>
-                  <span>Neue physikalische Ziel-Adresse</span>
+                  <span>{t('diagnostics.stepTargetAddrTitle')}</span>
                 </div>
                 <div className="relative">
                   <input
@@ -1095,7 +1103,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                     <div className="mt-1.5 p-2 rounded-lg bg-amber-950/40 border border-amber-500/40 flex items-center gap-2 text-[11px] text-amber-300">
                       <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                       <span>
-                        Achtung: Die Adresse <strong>{programTargetAddress}</strong> ist auf dem Bus laut Scan bereits belegt!
+                        {t('diagnostics.targetAddrOccupiedWarn', { address: programTargetAddress })}
                       </span>
                     </div>
                   )}
@@ -1107,14 +1115,14 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                     <span className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center text-[10px] font-bold">3</span>
-                    <span>Projekt-Gerät zuweisen (optional)</span>
+                    <span>{t('diagnostics.stepAssignDeviceTitle')}</span>
                   </label>
                   <select
                     value={programSelectedDeviceId}
                     onChange={(e) => setProgramSelectedDeviceId(e.target.value)}
                     className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer"
                   >
-                    <option value="">— Kein Projekt-Gerät verknüpfen —</option>
+                    <option value="">{t('diagnostics.noDeviceLinkOption')}</option>
                     {project.devices.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.individual_address} • {d.name} ({d.model})
@@ -1128,12 +1136,12 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
               <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 text-[11px] text-slate-400 space-y-1.5">
                 <div className="font-semibold text-slate-300 flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Ablauf nach ETS-Standard:</span>
+                  <span>{t('diagnostics.etsFlowTitle')}</span>
                 </div>
                 <div className="text-slate-400 space-y-1">
-                  <div>1. Broadcast-Schreiben ({programTab === 'serial' ? 'A_IndividualAddress_SerialNumber_Write' : 'A_IndividualAddress_Write'}).</div>
-                  <div>2. Geräteneustart (<code>A_Restart</code>), rote LED erlischt automatisch.</div>
-                  <div>3. Lese-Verifikation via Gerätedeskriptor (<code>A_DeviceDescriptor_Read</code>).</div>
+                  <div>{t('diagnostics.etsFlowStep1', { service: programTab === 'serial' ? 'A_IndividualAddress_SerialNumber_Write' : 'A_IndividualAddress_Write' })}</div>
+                  <div>{t('diagnostics.etsFlowStep2')}</div>
+                  <div>{t('diagnostics.etsFlowStep3')}</div>
                 </div>
               </div>
 
@@ -1164,7 +1172,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                 }}
                 className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition-colors cursor-pointer"
               >
-                Schließen
+                {t('common.close')}
               </button>
               <button
                 type="button"
@@ -1175,12 +1183,12 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                 {isProgramming ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Warte auf Gerät & programmiere...</span>
+                    <span>{t('diagnostics.waitingAndProgrammingBtn')}</span>
                   </>
                 ) : (
                   <>
                     <Check className="w-3.5 h-3.5" />
-                    <span>Adresse jetzt schreiben</span>
+                    <span>{t('diagnostics.writeAddressNowBtn')}</span>
                   </>
                 )}
               </button>

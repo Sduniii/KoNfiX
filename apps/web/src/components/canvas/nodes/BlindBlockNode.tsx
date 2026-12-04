@@ -158,12 +158,12 @@ export const BlindBlockNodeComponent: React.FC<BlindBlockNodeProps> = ({ data })
                 id="up"
                 className="!w-3 !h-3 !bg-sky-500 !border-2 !border-slate-900 !-left-4"
               />
-              <span className="font-mono text-sky-400 font-semibold text-[11px]">AUF</span>
+              <span className="font-mono text-sky-400 font-semibold text-[11px]">{t('nodes.blind.pinUp')}</span>
               <span className="text-[11px]">{t('nodes.blind.moveUp')}</span>
             </div>
             <span
               className="text-[10px] bg-slate-800/90 border border-slate-700/60 px-1.5 py-0.5 rounded text-sky-400 font-mono"
-              title="KNX Gruppenadresse: Auf/Ab (0 = Auf)"
+              title={t('nodes.blind.gaUpTooltip')}
             >
               {getGa('up') || 'Auto'}
             </span>
@@ -177,12 +177,12 @@ export const BlindBlockNodeComponent: React.FC<BlindBlockNodeProps> = ({ data })
                 id="down"
                 className="!w-3 !h-3 !bg-sky-500 !border-2 !border-slate-900 !-left-4"
               />
-              <span className="font-mono text-sky-400 font-semibold text-[11px]">AB</span>
+              <span className="font-mono text-sky-400 font-semibold text-[11px]">{t('nodes.blind.pinDown')}</span>
               <span className="text-[11px]">{t('nodes.blind.moveDown')}</span>
             </div>
             <span
               className="text-[10px] bg-slate-800/90 border border-slate-700/60 px-1.5 py-0.5 rounded text-sky-400 font-mono"
-              title="KNX Gruppenadresse: Auf/Ab (1 = Ab)"
+              title={t('nodes.blind.gaDownTooltip')}
             >
               {getGa('down') || 'Auto'}
             </span>

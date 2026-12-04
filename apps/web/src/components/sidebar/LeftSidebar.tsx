@@ -106,7 +106,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
               type="button"
               onClick={onClose}
               className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-              title="Schließen"
+              title={t('common.close')}
             >
               <X className="w-4 h-4" />
             </button>
@@ -227,7 +227,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                               <div className="flex items-center gap-1 shrink-0">
                                 {devicesInRoom.length > 0 && (
                                   <span
-                                    title={`${devicesInRoom.length} KNX-Geräte`}
+                                    title={t('sidebar.roomDevicesTooltip', { count: devicesInRoom.length })}
                                     className="text-[10px] bg-sky-950/80 text-sky-400 border border-sky-800/40 px-1.5 py-0.2 rounded font-mono flex items-center gap-0.5"
                                   >
                                     <Cpu className="w-2.5 h-2.5" />
@@ -236,7 +236,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                                 )}
                                 {blocksInRoom.length > 0 && (
                                   <span
-                                    title={`${blocksInRoom.length} Bausteine`}
+                                    title={t('sidebar.roomBlocksTooltip', { count: blocksInRoom.length })}
                                     className="text-[10px] bg-slate-800 text-slate-400 px-1.5 py-0.2 rounded font-mono"
                                   >
                                     {blocksInRoom.length}
@@ -271,7 +271,10 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                                           ? 'bg-red-950/40 text-red-300 border border-red-500/40 hover:bg-red-900/50'
                                           : 'text-slate-400 hover:text-sky-300 hover:bg-slate-800/70'
                                       }`}
-                                      title={`${isUnassigned ? 'Unadressiert' : dev.individual_address} - ${dev.name} (Auf Canvas ziehen oder per '+ Canvas' platzieren)`}
+                                      title={t('sidebar.deviceDragTooltip', {
+                                        address: isUnassigned ? t('sidebar.unassignedAddrLabel') : dev.individual_address,
+                                        name: dev.name,
+                                      })}
                                     >
                                       <span
                                         className={`font-mono text-[10px] px-1 py-0.2 rounded shrink-0 ${
@@ -293,7 +296,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                                           onPlaceDevice?.(dev.id)
                                         }}
                                         className="text-[8px] font-mono text-emerald-400 bg-emerald-950/60 border border-emerald-800/40 px-1 py-0.2 rounded ml-auto hover:bg-emerald-800/60"
-                                        title="Auf aktuellem Canvas platzieren / fokussieren"
+                                        title={t('sidebar.focusPlacedTooltip')}
                                       >
                                         ✓
                                       </button>
@@ -306,9 +309,9 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                                             onPlaceDevice(dev.id)
                                           }}
                                           className="text-[9px] font-mono text-sky-400 bg-sky-950/80 border border-sky-800/50 hover:bg-sky-800/80 px-1.5 py-0.2 rounded ml-auto transition-colors font-medium"
-                                          title="Auf aktuellem Canvas platzieren"
+                                          title={t('sidebar.placeOnCanvasTooltip')}
                                         >
-                                          + Canvas
+                                          {t('sidebar.addDeviceToCanvas')}
                                         </button>
                                       )
                                     )}
@@ -364,7 +367,10 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                               ? 'bg-red-950/40 text-red-300 border border-red-500/40 hover:bg-red-900/50'
                               : 'text-slate-400 hover:text-amber-300 hover:bg-slate-800/70'
                           }`}
-                          title={`${isUnassigned ? 'Unadressiert' : dev.individual_address} - ${dev.name} (Auf Canvas ziehen oder per '+ Canvas' platzieren)`}
+                          title={t('sidebar.deviceDragTooltip', {
+                            address: isUnassigned ? t('sidebar.unassignedAddrLabel') : dev.individual_address,
+                            name: dev.name,
+                          })}
                         >
                           <span
                             className={`font-mono text-[10px] px-1 py-0.2 rounded shrink-0 ${
@@ -386,7 +392,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                               onPlaceDevice?.(dev.id)
                             }}
                             className="text-[8px] font-mono text-emerald-400 bg-emerald-950/60 border border-emerald-800/40 px-1 py-0.2 rounded ml-auto hover:bg-emerald-800/60"
-                            title="Auf aktuellem Canvas platzieren / fokussieren"
+                            title={t('sidebar.focusPlacedTooltip')}
                           >
                             ✓
                           </button>
@@ -399,9 +405,9 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                                 onPlaceDevice(dev.id)
                               }}
                               className="text-[9px] font-mono text-amber-400 bg-amber-950/80 border border-amber-800/50 hover:bg-amber-800/80 px-1.5 py-0.2 rounded ml-auto transition-colors font-medium"
-                              title="Auf aktuellem Canvas platzieren"
+                              title={t('sidebar.placeOnCanvasTooltip')}
                             >
-                              + Canvas
+                              {t('sidebar.addDeviceToCanvas')}
                             </button>
                           )
                         )}
@@ -714,12 +720,12 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                         ? 'border-red-500/60 bg-red-950/25 hover:border-red-400 shadow-sm shadow-red-950/40'
                         : 'border-slate-800 bg-slate-950/40 hover:border-sky-500/40'
                     }`}
-                    title="Gerät auf den Canvas ziehen oder per '+ Canvas' platzieren"
+                    title={t('sidebar.placeCardTooltip')}
                   >
                     <div
                       className="flex items-center justify-between cursor-pointer group/dev"
                       onClick={() => onSelectDevice?.(device.id)}
-                      title="Klicken, um Geräteeigenschaften anzuzeigen"
+                      title={t('sidebar.showDevicePropsTooltip')}
                     >
                       <div>
                         <div className="text-xs font-semibold text-slate-200 group-hover/dev:text-sky-400 transition-colors">
@@ -738,9 +744,9 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                               onPlaceDevice?.(device.id)
                             }}
                             className="text-[9px] font-mono bg-emerald-950/80 text-emerald-400 border border-emerald-800/50 hover:bg-emerald-800/80 px-2 py-0.5 rounded transition-colors"
-                            title="Auf aktuellem Canvas platzieren / fokussieren"
+                            title={t('sidebar.focusPlacedTooltip')}
                           >
-                            ✓ Canvas
+                            {t('sidebar.deviceOnCanvas')}
                           </button>
                         ) : (
                           onPlaceDevice && (
@@ -751,9 +757,9 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                                 onPlaceDevice(device.id)
                               }}
                               className="text-[9px] font-mono bg-sky-950/80 text-sky-400 border border-sky-800/50 hover:bg-sky-800/80 px-2 py-0.5 rounded transition-colors font-semibold flex items-center gap-1 shadow-sm"
-                              title="Als Block auf aktuellem Canvas platzieren"
+                              title={t('sidebar.placeAsBlockTooltip')}
                             >
-                              <Plus className="w-2.5 h-2.5" /> Canvas
+                              <Plus className="w-2.5 h-2.5" /> {t('sidebar.addDeviceToCanvas').replace(/^\+\s*/, '')}
                             </button>
                           )
                         )}
@@ -817,8 +823,10 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                           }`}
                           title={
                             isPlaced
-                              ? `Bereits auf Canvas platziert${room ? ` (${room.name})` : ''}. Klicken zum Fokussieren.`
-                              : 'Klicken oder auf Canvas ziehen zum Platzieren'
+                              ? room
+                                ? t('sidebar.placedInRoomTooltip', { room: room.name })
+                                : t('sidebar.placedAlreadyTooltip')
+                              : t('sidebar.clickOrDragToPlaceTooltip')
                           }
                         >
                           <div className="flex items-center gap-1.5 min-w-0 flex-1">
@@ -833,13 +841,13 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                           <div className="flex items-center gap-1 shrink-0 ml-1.5">
                             {isPlaced ? (
                               <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-emerald-950/80 text-emerald-400 border border-emerald-800/50 flex items-center gap-0.5">
-                                ✓ Platziert
+                                {t('sidebar.placedBadge')}
                               </span>
                             ) : (
                               <button
                                 type="button"
                                 className="p-0.5 rounded hover:bg-emerald-500/20 text-slate-500 hover:text-emerald-400"
-                                title="Auf Canvas platzieren"
+                                title={t('sidebar.placeOnCanvasTooltip')}
                               >
                                 <Plus className="w-3.5 h-3.5" />
                               </button>

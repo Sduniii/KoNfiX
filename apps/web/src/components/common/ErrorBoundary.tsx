@@ -1,9 +1,17 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react'
 import { AlertTriangle, RotateCcw } from 'lucide-react'
+import { useTranslation } from '../../i18n/I18nContext'
 
 interface Props {
   children: ReactNode
   fallbackTitle?: string
+}
+
+interface InnerProps extends Props {
+  defaultTitle: string
+  description: string
+  retryLabel: string
+  reloadLabel: string
 }
 
 interface State {
@@ -11,7 +19,7 @@ interface State {
   error: Error | null
 }
 
-export class ErrorBoundary extends Component<Props, State> {
+class ErrorBoundaryInner extends Component<InnerProps, State> {
   public state: State = {
     hasError: false,
     error: null,
@@ -35,10 +43,10 @@ export class ErrorBoundary extends Component<Props, State> {
             </div>
             <div>
               <h3 className="text-base font-bold text-slate-100">
-                {this.props.fallbackTitle || 'Ein Anzeigefehler ist aufgetreten'}
+                {this.props.fallbackTitle || this.props.defaultTitle}
               </h3>
               <p className="text-xs text-slate-400 mt-1">
-                Die Komponente konnte aufgrund eines Fehlers nicht dargestellt werden.
+                {this.props.description}
               </p>
             </div>
             {this.state.error && (
@@ -52,13 +60,13 @@ export class ErrorBoundary extends Component<Props, State> {
                 className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Erneut versuchen</span>
+                <span>{this.props.retryLabel}</span>
               </button>
               <button
                 onClick={() => window.location.reload()}
                 className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition-colors cursor-pointer"
               >
-                Seite neu laden
+                {this.props.reloadLabel}
               </button>
             </div>
           </div>
@@ -68,4 +76,19 @@ export class ErrorBoundary extends Component<Props, State> {
 
     return this.props.children
   }
+}
+
+export const ErrorBoundary: React.FC<Props> = ({ children, fallbackTitle }) => {
+  const { t } = useTranslation()
+  return (
+    <ErrorBoundaryInner
+      fallbackTitle={fallbackTitle}
+      defaultTitle={t('app.errorBoundaryDefaultTitle')}
+      description={t('app.errorBoundaryDescription')}
+      retryLabel={t('app.errorBoundaryRetry')}
+      reloadLabel={t('app.errorBoundaryReload')}
+    >
+      {children}
+    </ErrorBoundaryInner>
+  )
 }

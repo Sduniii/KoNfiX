@@ -39,6 +39,7 @@ import { BusMonitor } from './components/monitor/BusMonitor'
 import { MobileBottomNav } from './components/layout/MobileBottomNav'
 import { ErrorBoundary } from './components/common/ErrorBoundary'
 import { Loader2 } from 'lucide-react'
+import { useTranslation } from './i18n/I18nContext'
 
 // On-demand lazy-loaded workspaces and modals for optimal initial bundle size
 const AddDeviceModal = React.lazy(() => import('./components/devices/AddDeviceModal').then(m => ({ default: m.AddDeviceModal })))
@@ -96,15 +97,17 @@ function applyDeviceKoLinks(devices: KnxDevice[], links?: DeviceKoLinksDelta[]):
 }
 
 function WorkspaceFallback({ label }: { label: string }) {
+  const { t } = useTranslation()
   return (
     <div className="flex-1 flex flex-col items-center justify-center h-full text-slate-400 gap-3">
       <Loader2 className="w-8 h-8 animate-spin text-sky-500" />
-      <span className="text-sm">{label} wird geladen...</span>
+      <span className="text-sm">{t('app.workspaceLoading', { label })}</span>
     </div>
   )
 }
 
 export function App() {
+  const { t } = useTranslation()
   const [project, setProject] = useState<Project | null>(null)
   const [appVersion, setAppVersion] = useState<string | null>(null)
   const [activeWorkspace, setActiveWorkspace] = useState<'canvas' | 'topology' | 'diagnostics' | 'floorplan'>(() => {
@@ -312,14 +315,14 @@ export function App() {
         } catch {
           if (cancelled) return
           if (attempt < MAX_RETRIES) {
-            setRetryStatus(`KoNfiX Backend verbinden... (Versuch ${attempt}/${MAX_RETRIES})`)
+            setRetryStatus(t('app.connectingBackend', { attempt, max: MAX_RETRIES }))
             await new Promise<void>((resolve) => {
               const timer = setTimeout(resolve, RETRY_DELAY_MS)
               void timer
             })
           } else {
             setRetryStatus(null)
-            setError('Backend nicht erreichbar. Stelle sicher, dass der KoNfiX-Daemon läuft (cargo run in crates/knx-core).')
+            setError(t('app.backendUnreachable'))
             setLoading(false)
           }
         }
@@ -1374,17 +1377,17 @@ export function App() {
         const saved = await updateProject(parsed)
         setProject(saved)
       } catch (err) {
-        alert('Fehler beim Laden der Projektdatei: ' + err)
+        alert(t('app.errLoadProjectFile', { error: String(err) }))
       }
     }
     reader.readAsText(file)
-  }, [])
+  }, [t])
 
   if (loading) {
     return (
       <div className="w-screen h-screen bg-slate-950 flex flex-col items-center justify-center text-slate-300 gap-3">
         <Loader2 className="w-8 h-8 animate-spin text-emerald-400" />
-        <div className="font-semibold text-sm">KoNfiX Engine wird geladen...</div>
+        <div className="font-semibold text-sm">{t('app.engineLoading')}</div>
         {retryStatus && (
           <div className="text-xs text-slate-500 font-mono">{retryStatus}</div>
         )}
@@ -1396,13 +1399,13 @@ export function App() {
     return (
       <div className="w-screen h-screen bg-slate-950 flex flex-col items-center justify-center text-slate-300 gap-4 p-6 text-center">
         <div className="p-4 rounded-xl bg-red-950/40 border border-red-800 text-red-300 max-w-md">
-          <div className="font-bold mb-1">Verbindungsfehler</div>
+          <div className="font-bold mb-1">{t('app.connectionErrorTitle')}</div>
           <div className="text-xs text-red-200/80 mb-4">{error}</div>
           <button
             onClick={() => window.location.reload()}
             className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white font-medium text-xs transition-colors"
           >
-            Erneut versuchen
+            {t('app.retryBtn')}
           </button>
         </div>
       </div>
@@ -1445,8 +1448,8 @@ export function App() {
       {/* 2. Main Work Area: Either ETS Diagnostics Workspace, KNX Topology, or KoNfiX Logic Canvas */}
       {activeWorkspace === 'diagnostics' ? (
         <div className="flex-1 flex flex-col overflow-hidden relative w-full h-full">
-          <ErrorBoundary fallbackTitle="Fehler im ETS-Diagnose-Workspace">
-            <React.Suspense fallback={<WorkspaceFallback label="Diagnose-Arbeitsbereich" />}>
+          <ErrorBoundary fallbackTitle={t('app.errDiagWorkspace')}>
+            <React.Suspense fallback={<WorkspaceFallback label={t('workspaces.diagnosticsTitle')} />}>
               <DiagnosticsWorkspace
                 project={project}
                 onReloadProject={handleReloadProject}
@@ -1461,8 +1464,8 @@ export function App() {
         </div>
       ) : activeWorkspace === 'topology' ? (
         <div className="flex-1 flex flex-col overflow-hidden relative w-full h-full">
-          <ErrorBoundary fallbackTitle="Fehler im KNX Topologie & Filtertabellen-Workspace">
-            <React.Suspense fallback={<WorkspaceFallback label="Topologie-Arbeitsbereich" />}>
+          <ErrorBoundary fallbackTitle={t('app.errTopoWorkspace')}>
+            <React.Suspense fallback={<WorkspaceFallback label={t('workspaces.topologyTitle')} />}>
               <TopologyWorkspace
                 project={project}
                 onReloadProject={handleReloadProject}
@@ -1477,8 +1480,8 @@ export function App() {
         </div>
       ) : activeWorkspace === 'floorplan' ? (
         <div className="flex-1 flex flex-col overflow-hidden relative w-full h-full">
-          <ErrorBoundary fallbackTitle="Fehler im Hausplan-Workspace">
-            <React.Suspense fallback={<WorkspaceFallback label="Hausplan-Arbeitsbereich" />}>
+          <ErrorBoundary fallbackTitle={t('app.errFloorplanWorkspace')}>
+            <React.Suspense fallback={<WorkspaceFallback label={t('workspaces.floorplanTitle')} />}>
               <FloorplanWorkspace
                 project={project}
                 onUpdateProject={async (updated) => {
@@ -1501,7 +1504,7 @@ export function App() {
           </ErrorBoundary>
         </div>
       ) : (
-        <ErrorBoundary fallbackTitle="Fehler im Projekt- & Canvas-Arbeitsbereich">
+        <ErrorBoundary fallbackTitle={t('app.errCanvasWorkspace')}>
           <div className="flex-1 flex overflow-hidden relative">
             {/* Left Sidebar (Rooms & Blocks Tree) */}
             <LeftSidebar
@@ -1599,7 +1602,7 @@ export function App() {
       )}
 
       {/* 3. Bottom Drawer: Live Bus Monitor */}
-      <ErrorBoundary fallbackTitle="Fehler im Live-Bus-Monitor">
+      <ErrorBoundary fallbackTitle={t('app.errBusMonitor')}>
         <BusMonitor
           isConnected={isWsConnected}
           isPaused={isPaused}
@@ -1630,7 +1633,7 @@ export function App() {
         />
 
         {/* 4b. KNX Device KOs & Parameter Modal */}
-        <ErrorBoundary fallbackTitle="Fehler im KO- & Parametertabellen-Dialog">
+        <ErrorBoundary fallbackTitle={t('app.errKoParamModal')}>
           {isDeviceKoModalOpen && deviceForKoModal && (
             <DeviceKoParamModal
               isOpen={isDeviceKoModalOpen}

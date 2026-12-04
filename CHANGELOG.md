@@ -5,6 +5,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ---
 
+## [2026.12.1] - 2026-12-04 (n8n-Style Flow Canvas, Multi-Select Drag & Complete DE/EN i18n)
+
+### Flow Canvas & Wire UX (`FlowCanvas.tsx`, `KnxWireEdge.tsx`, `KnxDeviceBlockNode.tsx`, `index.css`)
+- **Pin-Side & Direction Sorting (`KnxDeviceBlockNode.tsx`):** Fixed input/output pin ordering so output handles align cleanly on the right side in deterministic order instead of crossing against the node layout.
+- **Selection Focus Highlighting & Dimming (`FlowCanvas.tsx`, `KnxWireEdge.tsx`):** Highlighted incoming (sky) and outgoing (amber) wires of selected nodes with strong glow/contrast while dimming unrelated wires; added an organic Bezier / Orthogonal wire-routing toggle.
+- **n8n-Style Canvas Feel & Ergonomics (`FlowCanvas.tsx`, `index.css`):** Added smooth zoom/pan feel, Select vs. Hand (Pan) tool toggle, Alt/Space shortcuts, 16px optional snap-to-grid with zoom/snap status indicator, and crisp canvas interaction styling.
+- **Multi-Select & Group Drag (`FlowCanvas.tsx`):** Added marquee selection box (`SelectionMode`), Ctrl/Shift multi-node selection, and synchronized multi-node dragging with batched position persistence.
+
+### Complete Internationalization (`apps/web/src/i18n`, all 44 `.tsx` components)
+- **100% DE/EN UI Coverage (`types.ts`, `de.ts`, `en.ts`):** Expanded synchronized German and English translation dictionaries to 1,491 keys with zero missing keys, zero placeholder mismatches, and full coverage across all workspaces (`TopologyWorkspace`, `DiagnosticsWorkspace`, `FloorplanWorkspace`, `CadCanvas`), modals & drawers (`AddDeviceModal`, `DeviceKoParamModal`, `DeviceSecurityModal`, `KnxQrScanner`, `GatewayModal`, `ImportModal`, `ExportKnxprojModal`, `GaManagementModal`, `ProjectCompareModal`, `OpenProjectModal`, `StorageSettingsModal`, `SceneMixerModal`, `ProgrammingJobDrawer`), canvas & all function block nodes, `App.tsx`, `ErrorBoundary.tsx`, `Header.tsx`, `MobileBottomNav.tsx`, sidebars, and `BusMonitor.tsx`.
+- **Bug Fixes:** Added localized wrapper for class-based `ErrorBoundary.tsx` and fixed variable shadowing (`t` → `tg`) in `BusMonitor.tsx` table rows.
+
+### Testing (`tools/test_ui_graph_perf.ts`)
+- Updated E2E graph performance tests for the new canvas selection/wire focus behavior.
+
 ## [2026.12.0] - 2026-12-04 (Delta API Performance, Stability Fixes & Automated UI E2E Suite)
 
 ### Performance & Large-Project Optimization (`crates/knx-core`, `apps/web`)

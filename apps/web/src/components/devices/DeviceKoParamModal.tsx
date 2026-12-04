@@ -211,7 +211,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
           reqText = cond.when_values.map((v) => `"${v}"`).join(' / ')
         }
 
-        const ctrlName = ctrlParam?.text || ctrlParam?.name || 'Übergeordneter Parameter'
+        const ctrlName = ctrlParam?.text || ctrlParam?.name || t('parameters.ctrlParamFallback')
         return {
           isActive: false,
           ctrlParam,
@@ -719,7 +719,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
       setTimeout(() => setSaveSuccess(false), 3000)
     } catch (e: any) {
       console.error('Failed to trigger programming job:', e)
-      alert(`Fehler beim Starten des Flash-Vorgangs: ${e?.message || e}`)
+      alert(t('parameters.errStartFlash', { error: String(e?.message || e) }))
     } finally {
       setIsSavingParams(false)
       setIsFlashing(false)
@@ -730,7 +730,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
     if (unsavedCount > 0) {
       if (
         window.confirm(
-          `Sie haben ${unsavedCount} ungespeicherte Parameter-Änderungen. Möchten Sie das Fenster wirklich schließen, ohne zu speichern?`
+          t('parameters.confirmUnsavedClose', { count: unsavedCount })
         )
       ) {
         const initial: Record<string, string> = {}
@@ -761,7 +761,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                 <h2 className="text-base font-bold text-slate-100">{device.name}</h2>
                 {(!device.individual_address || device.individual_address === '-.-.-' || device.individual_address.trim() === '') ? (
                   <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-red-950 border border-red-700 text-red-300 animate-pulse">
-                    -.-.- (Adresse fehlt!)
+                    {t('parameters.missingAddressBadge')}
                   </span>
                 ) : (
                   <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-sky-950 border border-sky-800 text-sky-300">
@@ -787,10 +787,10 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
               disabled={isReadingLive}
               onClick={handleReadLiveState}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500/10 hover:bg-sky-500/20 active:bg-sky-500/30 text-sky-400 border border-sky-500/30 transition-colors disabled:opacity-50"
-              title="Fragt das physikalische Gerät live über den Bus ab (Device-Descriptor & Maske)"
+              title={t('parameters.readLiveTooltip')}
             >
               <Activity className={`w-3.5 h-3.5 ${isReadingLive ? 'animate-spin' : ''}`} />
-              <span>{isReadingLive ? 'Lese Gerät aus...' : 'Vom Gerät auslesen & vergleichen'}</span>
+              <span>{isReadingLive ? t('parameters.readingLive') : t('parameters.readLiveCompare')}</span>
             </button>
             <button
               onClick={handleClose}
@@ -827,9 +827,9 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                   <span>
                     {liveResult.reachable
                       ? liveResult.is_synchronized
-                        ? 'Gerät auf dem Bus ist synchronisiert'
-                        : 'Abweichungen zwischen Gerät und Projekt erkannt'
-                      : 'Gerät antwortet nicht auf dem Bus'}
+                        ? t('parameters.deviceSynced')
+                        : t('parameters.deviceDiffFound')
+                      : t('parameters.deviceUnreachable')}
                   </span>
                   {liveResult.rtt_ms !== undefined && liveResult.rtt_ms !== null && (
                     <span className="font-mono text-[10px] text-slate-300 bg-slate-900/60 px-1.5 py-0.5 rounded border border-slate-700">
@@ -846,7 +846,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                 {liveResult.diff_details && liveResult.diff_details.length > 0 && (
                   <div className="pt-1">
                     <span className="text-[10px] font-semibold text-amber-300">
-                      Gefundene Unterschiede ({liveResult.diff_details.length}):
+                      {t('parameters.diffsDetectedCount', { count: liveResult.diff_details.length })}
                     </span>
                     <ul className="mt-1 space-y-1 font-mono text-[10px] text-slate-300 max-h-28 overflow-y-auto">
                       {liveResult.diff_details.map((d, i) => (
@@ -862,7 +862,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
             <button
               onClick={() => setLiveResult(null)}
               className="text-slate-400 hover:text-slate-200 p-1 rounded hover:bg-slate-800 transition-colors"
-              title="Ausblenden"
+              title={t('parameters.hideTooltip')}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -990,7 +990,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
               {/* Channel Quick-Filter Pills (when device has multiple channels) */}
               {channels.length > 1 && (
                 <div className="flex flex-wrap items-center gap-1.5 px-1">
-                  <span className="text-[11px] font-semibold text-slate-400 mr-1">Kanal-Filter:</span>
+                  <span className="text-[11px] font-semibold text-slate-400 mr-1">{t('parameters.channelFilterLabel')}</span>
                   <button
                     type="button"
                     onClick={() => setSelectedChannelFilter('all')}
@@ -1000,7 +1000,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                         : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
                     }`}
                   >
-                    Alle Kanäle
+                    {t('parameters.allChannelsBtn')}
                   </button>
                   {channels.map((ch) => {
                     const isSelected = selectedChannelFilter === ch.channel_code
@@ -1020,7 +1020,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                             ? 'bg-sky-500/20 border-sky-500/50 text-sky-300 font-semibold'
                             : 'bg-slate-900/70 border-slate-800 text-slate-300 hover:text-slate-100 hover:border-slate-700'
                         }`}
-                        title={`${shortLabel} (${linkedCount} verknüpft / ${chKos.length} KOs)`}
+                        title={t('parameters.channelPillTooltip', { label: shortLabel, linked: linkedCount, total: chKos.length })}
                       >
                         <span className="truncate max-w-[160px]">{shortLabel}</span>
                         {linkedCount > 0 && (
@@ -1043,8 +1043,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                   <div>
                     <p className="text-sm font-semibold text-slate-300">{t('parameters.noKosAvailable')}</p>
                     <p className="text-xs text-slate-500 mt-1 max-w-sm">
-                      Für dieses Gerät wurden noch keine KO-Daten importiert.
-                      Laden Sie die passende <span className="font-mono text-sky-400">.knxprod</span>-Datei über den Katalog-Browser.
+                      {t('parameters.noKosImportHint')}
                     </p>
                   </div>
                 </div>
@@ -1106,7 +1105,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                               {(() => {
                                 const dptInfo = lookupDpt(ko.dpt)
                                 const tooltipText = dptInfo
-                                  ? `${dptInfo.name} (${dptInfo.dpt})\n${dptInfo.descriptionDe}\nFormat: ${dptInfo.format}${dptInfo.unit ? ` (${dptInfo.unit})` : ''}${dptInfo.isFloat ? ' [Fließkomma]' : ' [Ganzzahl]'}`
+                                  ? `${dptInfo.name} (${dptInfo.dpt})\n${dptInfo.descriptionDe}\nFormat: ${dptInfo.format}${dptInfo.unit ? ` (${dptInfo.unit})` : ''} ${dptInfo.isFloat ? t('parameters.dptTooltipFloat') : t('parameters.dptTooltipInt')}`
                                   : `DPT ${ko.dpt}`
                                 return (
                                   <div className="flex items-center gap-1.5" title={tooltipText}>
@@ -1132,7 +1131,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                             <td className="py-2 px-3 text-center">
                               <div className="inline-flex gap-1 font-mono text-[10px] font-bold">
                                   <span
-                                    title="Communication: Freigabe der Kommunikation"
+                                    title={t('parameters.flagCommTitle')}
                                     className={`w-4 h-4 rounded flex items-center justify-center ${
                                       ko.flags?.communication
                                         ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
@@ -1142,7 +1141,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                                     C
                                   </span>
                                   <span
-                                    title="Read: Objektwert kann ausgelesen werden"
+                                    title={t('parameters.flagReadTitle')}
                                     className={`w-4 h-4 rounded flex items-center justify-center ${
                                       ko.flags?.read
                                         ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
@@ -1152,7 +1151,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                                     R
                                   </span>
                                   <span
-                                    title="Write: Objektwert kann beschrieben werden"
+                                    title={t('parameters.flagWriteTitle')}
                                     className={`w-4 h-4 rounded flex items-center justify-center ${
                                       ko.flags?.write
                                         ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
@@ -1162,7 +1161,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                                     W
                                   </span>
                                   <span
-                                    title="Transmit: Objekt sendet Wertänderungen auf den Bus"
+                                    title={t('parameters.flagTransmitTitle')}
                                     className={`w-4 h-4 rounded flex items-center justify-center ${
                                       ko.flags?.transmit
                                         ? 'bg-purple-500/20 text-purple-400 border border-purple-500/30'
@@ -1172,7 +1171,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                                     T
                                   </span>
                                   <span
-                                    title="Update: Objekt wird durch Antworttelegramme aktualisiert"
+                                    title={t('parameters.flagUpdateTitle')}
                                     className={`w-4 h-4 rounded flex items-center justify-center ${
                                       ko.flags?.update
                                         ? 'bg-teal-500/20 text-teal-400 border border-teal-500/30'
@@ -1312,13 +1311,13 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                   </div>
                   <div>
                     <h3 className="text-xs font-semibold text-slate-200">
-                      {paramSearch ? 'Suchergebnisse' : selectedPage || pageTree[0]?.name || ''}
+                      {paramSearch ? t('parameters.searchResultsTitle') : selectedPage || pageTree[0]?.name || ''}
                     </h3>
                     <div className="flex items-center gap-2 text-[10px] text-slate-400">
-                      <span>{visibleParamsForPage.length} Parameter aktiv</span>
+                      <span>{t('parameters.activeParamsCount', { count: visibleParamsForPage.length })}</span>
                       {changedCount > 0 && (
                         <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-medium border border-amber-500/30">
-                          {changedCount} geändert
+                          {t('parameters.changedCountBadge', { count: changedCount })}
                         </span>
                       )}
                       {unsavedCount > 0 && (
@@ -1435,7 +1434,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0 ml-1">
                               {root.visibleCount < root.count && (
-                                <span title="Einige Parameter sind bedingt deaktiviert">
+                                <span title={t('parameters.conditionalDisabledTooltip')}>
                                   <Lock className={`w-2.5 h-2.5 ${isRootSelected ? 'text-white/80' : 'text-amber-400'}`} />
                                 </span>
                               )}
@@ -1447,7 +1446,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                                     ? 'bg-slate-800 text-slate-400'
                                     : 'bg-slate-900 text-slate-600'
                                 }`}
-                                title={`${root.visibleCount} aktiv von ${root.count} Parametern`}
+                                title={t('parameters.pageActiveCountTooltip', { visible: root.visibleCount, total: root.count })}
                               >
                                 {root.visibleCount < root.count ? `${root.visibleCount}/${root.count}` : root.count}
                               </span>
@@ -1466,7 +1465,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                                     key={child.fullPath}
                                     type="button"
                                     onClick={() => setSelectedPage(child.fullPath)}
-                                    title={!isChildActive ? 'Aktuell inaktiv durch Optionsabhängigkeit' : `${child.visibleCount} aktiv von ${child.count}`}
+                                    title={!isChildActive ? t('parameters.pageInactiveTooltip') : t('parameters.pageActiveCountTooltip', { visible: child.visibleCount, total: child.count })}
                                     className={`w-full text-left px-2 py-1.2 rounded-md text-[11px] flex items-center justify-between transition-colors ${
                                       isChildSelected
                                         ? 'bg-emerald-600/90 text-white font-medium shadow-sm'
@@ -1478,7 +1477,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                                     <span className="truncate">{child.name}</span>
                                     <div className="flex items-center gap-1 shrink-0 ml-1">
                                       {child.visibleCount < child.count && (
-                                        <span title="Bedingt eingeschränkt">
+                                        <span title={t('parameters.conditionallyRestricted')}>
                                           <Lock className={`w-2 h-2 ${isChildSelected ? 'text-white/80' : 'text-amber-400'}`} />
                                         </span>
                                       )}
@@ -1572,14 +1571,14 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                                         {paramLabel}
                                       </label>
                                       {!isActive && (
-                                        <span title="Gesperrt">
+                                        <span title={t('parameters.lockedBadge')}>
                                           <Lock className="w-3 h-3 text-amber-400 shrink-0" />
                                         </span>
                                       )}
                                       {p.offset !== undefined && p.offset !== null && (
                                         <span
                                           className="text-[9px] font-mono text-slate-400 bg-slate-950/80 border border-slate-800 px-1 py-0.5 rounded shrink-0"
-                                          title={`Speicher-Offset: 0x${p.offset.toString(16).toUpperCase().padStart(4, '0')} (${p.size_in_bit || 16} Bit, BitOffset: ${p.bit_offset || 0})`}
+                                          title={t('parameters.memOffsetTooltip', { offset: p.offset.toString(16).toUpperCase().padStart(4, '0'), bits: p.size_in_bit || 16, bitOffset: p.bit_offset || 0 })}
                                         >
                                           0x{p.offset.toString(16).toUpperCase().padStart(4, '0')}
                                         </span>
@@ -1587,7 +1586,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                                       {isChanged && isActive && (
                                         <span
                                           className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
-                                          title="Wert geändert"
+                                          title={t('parameters.valueChangedTitle')}
                                         />
                                       )}
                                     </div>
@@ -1689,7 +1688,10 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                                     <div className="flex items-center gap-1.5 font-medium">
                                       <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                                       <span>
-                                        Gesperrt: Erfordert {condStatus.targetPage && condStatus.targetPage !== selectedPage ? `in "${condStatus.targetPage}" ` : ''}
+                                        {t('parameters.lockedPrerequisite')}{' '}
+                                        {condStatus.targetPage && condStatus.targetPage !== selectedPage
+                                          ? `${t('parameters.inPagePrefix', { page: condStatus.targetPage })} `
+                                          : ''}
                                         <strong>{condStatus.ctrlParamName}</strong> = <span className="font-bold text-amber-200">{condStatus.requiredValuesText}</span>
                                       </span>
                                     </div>
@@ -1698,9 +1700,9 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                                         type="button"
                                         onClick={() => handleJumpToParam(condStatus.targetPage!, condStatus.targetParamId)}
                                         className="flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-[10px] font-semibold transition-colors cursor-pointer"
-                                        title={`Zu "${condStatus.targetPage}" springen und Parameter hervorheben`}
+                                        title={t('parameters.jumpToSettingTooltip', { page: condStatus.targetPage })}
                                       >
-                                        <span>Zur Einstellung</span>
+                                        <span>{t('parameters.gotoSettingBtn')}</span>
                                         <ArrowUpRight className="w-3 h-3" />
                                       </button>
                                     )}
@@ -1722,10 +1724,9 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
             <div className="space-y-4">
               <div className="p-3 rounded-xl bg-indigo-950/20 border border-indigo-500/20 text-xs text-slate-300 flex items-center justify-between gap-3">
                 <div>
-                  <span className="font-semibold text-indigo-300">Kanal-Zuordnung & Verwendung: </span>
+                  <span className="font-semibold text-indigo-300">{t('parameters.channelAssignHeader')} </span>
                   <span>
-                    Ordnen Sie jedem Aktor-Kanal seinen Zielraum und seine Bezeichnung zu. Über{' '}
-                    <span className="font-semibold text-sky-400">„KOs & GAs öffnen“</span> gelangen Sie direkt zu den Kommunikationsobjekten des jeweiligen Kanals.
+                    {t('parameters.channelAssignDesc')}
                   </span>
                 </div>
               </div>
@@ -1763,7 +1764,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                               setActiveTab('kos')
                             }}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/30 transition-colors"
-                            title={`Kommunikationsobjekte für ${ch.channel_code} anzeigen`}
+                            title={t('parameters.openKosGasForChannelTooltip', { code: ch.channel_code })}
                           >
                             <Layers className="w-3 h-3" />
                             <span>
@@ -1776,7 +1777,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                         {/* Channel Name Input */}
                         <div className="space-y-1">
                           <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
-                            Kanal-Bezeichnung (Funktion / Heizkreis / Leuchte)
+                            {t('parameters.channelNameFieldLabel')}
                           </label>
                           <div className="flex items-center gap-1.5">
                             <input
@@ -1802,10 +1803,10 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                                 disabled={isSavingThis}
                                 onClick={() => handleSaveChannel(ch, { name: editedName.trim() })}
                                 className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1 shrink-0 transition-colors"
-                                title="Bezeichnung speichern"
+                                title={t('parameters.saveNameTooltip')}
                               >
                                 <Check className="w-3.5 h-3.5" />
-                                <span>Speichern</span>
+                                <span>{t('parameters.saveBtn')}</span>
                               </button>
                             )}
                           </div>
@@ -1813,7 +1814,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
 
                         {/* Room Selector Dropdown */}
                         <div className="flex items-center justify-between gap-3 pt-1">
-                          <span className="text-xs text-slate-400 shrink-0">Zugewiesener Raum:</span>
+                          <span className="text-xs text-slate-400 shrink-0">{t('parameters.assignedRoomLabel')}</span>
                           <select
                             value={ch.room_id || ''}
                             disabled={isSavingThis}
@@ -1824,7 +1825,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                             className="flex-1 max-w-[220px] bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100 font-medium focus:outline-none focus:border-indigo-500 cursor-pointer"
                           >
                             <option value="" className="bg-slate-900 text-slate-400">
-                              — Nicht zugewiesen —
+                              {t('parameters.notAssignedOption')}
                             </option>
                             {(project?.rooms ?? []).map((r) => (
                               <option key={r.id} value={r.id} className="bg-slate-900 text-slate-100">
@@ -1838,12 +1839,12 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                       {/* Linked Group Addresses Preview */}
                       <div className="pt-2.5 border-t border-slate-800/70 space-y-1.5">
                         <div className="flex items-center justify-between text-[10px] text-slate-400">
-                          <span>Verknüpfte Gruppenadressen auf {ch.channel_code}:</span>
-                          <span className="font-mono text-slate-300">{linkedKos.length} aktiv</span>
+                          <span>{t('parameters.linkedGasOnChannel', { code: ch.channel_code })}</span>
+                          <span className="font-mono text-slate-300">{t('parameters.activeCountShort', { count: linkedKos.length })}</span>
                         </div>
                         {linkedKos.length === 0 ? (
                           <div className="text-[11px] text-slate-500 italic">
-                            Noch keine Gruppenadressen auf diesem Kanal verknüpft.
+                            {t('parameters.noGasOnChannelYet')}
                           </div>
                         ) : (
                           <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto pr-1">
@@ -1869,7 +1870,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                             )}
                             {linkedKos.length > 8 && (
                               <span className="text-[10px] text-slate-400 px-1.5 py-0.5">
-                                +{linkedKos.length - 8} weitere…
+                                {t('parameters.moreCountShort', { count: linkedKos.length - 8 })}
                               </span>
                             )}
                           </div>
@@ -1886,14 +1887,14 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
         {/* Footer */}
         <div className="flex items-center justify-between px-6 py-3 border-t border-slate-800 bg-slate-950/50 text-xs text-slate-400">
           <div>
-            Gerät ID: <span className="font-mono text-slate-500">{device.id}</span>
+            {t('parameters.deviceIdLabel')} <span className="font-mono text-slate-500">{device.id}</span>
           </div>
           <button
             type="button"
             onClick={handleClose}
             className="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors font-medium"
           >
-            Schließen
+            {t('common.close')}
           </button>
         </div>
       </div>

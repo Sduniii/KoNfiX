@@ -118,7 +118,7 @@ export const GaManagementModal: React.FC<GaManagementModalProps> = ({
   const handleSaveEdit = (ga: GroupAddress) => {
     const parts = editAddress.trim().split('/')
     if (parts.length !== 3) {
-      setEditError('Format muss Haupt/Mittel/Unter sein (z. B. 1/1/10)')
+      setEditError(t('ga.errGaFormat'))
       return
     }
     const main = parseInt(parts[0], 10)
@@ -136,7 +136,7 @@ export const GaManagementModal: React.FC<GaManagementModalProps> = ({
       sub < 0 ||
       sub > 255
     ) {
-      setEditError('KNX-Grenzen: Haupt (0..31) / Mittel (0..7) / Unter (0..255)')
+      setEditError(t('ga.errGaBounds'))
       return
     }
 
@@ -144,7 +144,7 @@ export const GaManagementModal: React.FC<GaManagementModalProps> = ({
       (g) => g.id !== ga.id && g.address === `${main}/${middle}/${sub}`
     )
     if (collision) {
-      setEditError(`Bereits vergeben für "${collision.name}"!`)
+      setEditError(t('ga.errGaCollision', { name: collision.name }))
       return
     }
 
@@ -228,11 +228,10 @@ export const GaManagementModal: React.FC<GaManagementModalProps> = ({
             <div className="space-y-6 max-w-3xl mx-auto">
               <div>
                 <h3 className="text-sm font-semibold text-slate-200">
-                  Wähle das KNX-Adressierungsmuster für dein Projekt
+                  {t('ga.chooseSchemeTitle')}
                 </h3>
                 <p className="text-xs text-slate-400 mt-1">
-                  Der Auto-GA Router strukturiert alle 3-stufigen Gruppenadressen nach dem gewählten Schema.
-                  Manuell fixierte Adressen werden geschützt und niemals überschrieben.
+                  {t('ga.chooseSchemeDesc')}
                 </p>
               </div>
 
@@ -259,20 +258,18 @@ export const GaManagementModal: React.FC<GaManagementModalProps> = ({
                       </div>
                       <div>
                         <div className="text-sm font-bold text-slate-200 flex items-center gap-2">
-                          <span>Etage / Gewerk / Funktion</span>
+                          <span>{t('ga.schemeFloorTradeTitle')}</span>
                           <span className="text-[10px] font-mono bg-slate-800 text-sky-400 px-1.5 py-0.5 rounded border border-slate-700">
-                            Standard
+                            {t('ga.badgeStandard')}
                           </span>
                         </div>
                         <div className="text-xs text-slate-400 mt-1">
-                          Hauptgruppe = <strong>Stockwerk</strong> (1=EG, 2=OG, 3=KG, 0=Zentral) •
-                          Mittelgruppe = <strong>Gewerk</strong> (1=Licht, 2=Jalousie, 3=Heizung, 4=Logik) •
-                          Untergruppe = <strong>Funktion</strong>.
+                          {t('ga.schemeFloorTradeDesc')}
                         </div>
                       </div>
                     </div>
                     <span className="font-mono text-xs bg-slate-800 px-2 py-1 rounded text-emerald-400 border border-slate-700">
-                      z.B. 1/1/10
+                      {t('ga.example1110')}
                     </span>
                   </div>
                 </div>
@@ -299,20 +296,18 @@ export const GaManagementModal: React.FC<GaManagementModalProps> = ({
                       </div>
                       <div>
                         <div className="text-sm font-bold text-slate-200 flex items-center gap-2">
-                          <span>Gewerk / Raum / Funktion</span>
+                          <span>{t('ga.schemeTradeRoomTitle')}</span>
                           <span className="text-[10px] font-mono bg-emerald-950 text-emerald-400 px-1.5 py-0.5 rounded border border-emerald-800/40">
-                            ZVEI Empfehlung
+                            {t('ga.badgeZvei')}
                           </span>
                         </div>
                         <div className="text-xs text-slate-400 mt-1">
-                          Hauptgruppe = <strong>Gewerk</strong> (1=Licht, 2=Jalousie, 3=Heizung, 4=Logik) •
-                          Mittelgruppe = <strong>Raum</strong> (1=Wohnzimmer, 2=Küche, 3=Schlafzimmer...) •
-                          Untergruppe = <strong>Funktion</strong>.
+                          {t('ga.schemeTradeRoomDesc')}
                         </div>
                       </div>
                     </div>
                     <span className="font-mono text-xs bg-slate-800 px-2 py-1 rounded text-emerald-400 border border-slate-700">
-                      z.B. 1/2/10
+                      {t('ga.example1210')}
                     </span>
                   </div>
                 </div>
@@ -339,20 +334,18 @@ export const GaManagementModal: React.FC<GaManagementModalProps> = ({
                       </div>
                       <div>
                         <div className="text-sm font-bold text-slate-200 flex items-center gap-2">
-                          <span>Gewerk / Funktion / Baustein</span>
+                          <span>{t('ga.schemeTradeFuncTitle')}</span>
                           <span className="text-[10px] font-mono bg-slate-800 text-purple-400 px-1.5 py-0.5 rounded border border-slate-700">
-                            Kompakt
+                            {t('ga.badgeCompact')}
                           </span>
                         </div>
                         <div className="text-xs text-slate-400 mt-1">
-                          Hauptgruppe = <strong>Gewerk</strong> •
-                          Mittelgruppe = <strong>Befehl</strong> (1=Schalten, 2=Dimmen, 3=Wert, 4=Status Schalten, 5=Status Wert) •
-                          Untergruppe = <strong>Aktor-/Baustein-ID</strong>.
+                          {t('ga.schemeTradeFuncDesc')}
                         </div>
                       </div>
                     </div>
                     <span className="font-mono text-xs bg-slate-800 px-2 py-1 rounded text-emerald-400 border border-slate-700">
-                      z.B. 1/1/1 & 1/4/1
+                      {t('ga.example111And141')}
                     </span>
                   </div>
                 </div>
@@ -362,9 +355,7 @@ export const GaManagementModal: React.FC<GaManagementModalProps> = ({
               <div className="p-4 rounded-xl border border-sky-500/30 bg-sky-950/20 flex items-start gap-3">
                 <Sparkles className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" />
                 <div className="text-xs text-slate-300 leading-relaxed">
-                  <strong>Echtzeit-Routing:</strong> Beim Wechsel des Schemas werden alle noch nicht manuell
-                  fixierten Gruppenadressen im gesamten Projekt augenblicklich im Hintergrund neu geordnet.
-                  Alle Verdrahtungen und Baustein-Verknüpfungen bleiben voll funktionsfähig erhalten.
+                  <strong>{t('ga.realtimeRoutingNoteTitle')}</strong> {t('ga.realtimeRoutingNoteDesc')}
                 </div>
               </div>
             </div>
@@ -379,7 +370,7 @@ export const GaManagementModal: React.FC<GaManagementModalProps> = ({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Suche nach Adresse, Name oder DPT..."
+                    placeholder={t('ga.searchGaDptPlaceholder')}
                     className="w-full bg-slate-900 border border-slate-700 rounded-lg pl-9 pr-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
@@ -390,10 +381,10 @@ export const GaManagementModal: React.FC<GaManagementModalProps> = ({
                     onChange={(e) => setSelectedTrade(e.target.value)}
                     className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-emerald-500"
                   >
-                    <option value="all">Alle Gewerke</option>
-                    <option value="lighting">Beleuchtung</option>
-                    <option value="shading">Beschattung</option>
-                    <option value="climate">Heizung / Klima</option>
+                    <option value="all">{t('ga.allTrades')}</option>
+                    <option value="lighting">{t('ga.tradeLighting')}</option>
+                    <option value="shading">{t('ga.tradeShading')}</option>
+                    <option value="climate">{t('ga.tradeClimate')}</option>
                   </select>
 
                   <select
@@ -401,10 +392,10 @@ export const GaManagementModal: React.FC<GaManagementModalProps> = ({
                     onChange={(e) => setSelectedStatus(e.target.value as any)}
                     className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-emerald-500"
                   >
-                    <option value="all">Alle Status</option>
-                    <option value="linked">Nur mit Busteilnehmern verknüpft</option>
-                    <option value="auto">Nur Auto-GAs</option>
-                    <option value="custom">Nur Manuell fixiert</option>
+                    <option value="all">{t('ga.allStatus')}</option>
+                    <option value="linked">{t('ga.onlyWithDevices')}</option>
+                    <option value="auto">{t('ga.statusAutoOnly')}</option>
+                    <option value="custom">{t('ga.statusCustomOnly')}</option>
                   </select>
                 </div>
               </div>
@@ -415,18 +406,18 @@ export const GaManagementModal: React.FC<GaManagementModalProps> = ({
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="bg-slate-950/80 sticky top-0 z-10 border-b border-slate-800 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                       <tr>
-                        <th className="py-2.5 px-4">Adresse</th>
-                        <th className="py-2.5 px-4">Name & Verknüpfte Busteilnehmer</th>
+                        <th className="py-2.5 px-4">{t('ga.colAddress')}</th>
+                        <th className="py-2.5 px-4">{t('ga.colNameAndDevices')}</th>
                         <th className="py-2.5 px-4">DPT</th>
-                        <th className="py-2.5 px-4">Typ</th>
-                        <th className="py-2.5 px-4 text-right">Aktionen</th>
+                        <th className="py-2.5 px-4">{t('common.type')}</th>
+                        <th className="py-2.5 px-4 text-right">{t('common.actions')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-800/60 font-mono">
                       {filteredGas.length === 0 ? (
                         <tr>
                           <td colSpan={5} className="py-8 text-center text-slate-500 italic font-sans">
-                            Keine Gruppenadressen gefunden.
+                            {t('ga.noGasFound')}
                           </td>
                         </tr>
                       ) : (
@@ -509,11 +500,11 @@ export const GaManagementModal: React.FC<GaManagementModalProps> = ({
                               <td className="py-2.5 px-4 whitespace-nowrap font-sans">
                                 {ga.is_custom ? (
                                   <span className="flex items-center gap-1 text-[11px] text-amber-400 font-medium bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
-                                    <Lock className="w-3 h-3" /> Fixiert
+                                    <Lock className="w-3 h-3" /> {t('ga.statusLockedBadge')}
                                   </span>
                                 ) : (
                                   <span className="flex items-center gap-1 text-[11px] text-emerald-400 font-medium bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                                    <Sparkles className="w-3 h-3" /> Auto
+                                    <Sparkles className="w-3 h-3" /> {t('ga.statusAutoBadge')}
                                   </span>
                                 )}
                               </td>
@@ -525,13 +516,13 @@ export const GaManagementModal: React.FC<GaManagementModalProps> = ({
                                       onClick={() => handleSaveEdit(ga)}
                                       className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium transition-colors"
                                     >
-                                      Speichern
+                                      {t('common.save')}
                                     </button>
                                     <button
                                       onClick={() => setEditingGaId(null)}
                                       className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-400 text-[11px] transition-colors"
                                     >
-                                      Abbrechen
+                                      {t('common.cancel')}
                                     </button>
                                   </div>
                                 ) : (
@@ -539,7 +530,7 @@ export const GaManagementModal: React.FC<GaManagementModalProps> = ({
                                     <button
                                       onClick={() => handleStartEdit(ga)}
                                       className="p-1 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors"
-                                      title="Gruppenadresse manuell anpassen"
+                                      title={t('ga.editGaTooltip')}
                                     >
                                       <Edit2 className="w-3.5 h-3.5" />
                                     </button>
@@ -547,7 +538,7 @@ export const GaManagementModal: React.FC<GaManagementModalProps> = ({
                                       <button
                                         onClick={() => handleResetToAuto(ga)}
                                         className="p-1 rounded text-amber-400 hover:text-emerald-400 hover:bg-slate-800 transition-colors"
-                                        title="Auf automatische Vergabe zurücksetzen"
+                                        title={t('ga.resetToAutoBtn')}
                                       >
                                         <Unlock className="w-3.5 h-3.5" />
                                       </button>
@@ -590,7 +581,7 @@ export const GaManagementModal: React.FC<GaManagementModalProps> = ({
             onClick={onClose}
             className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-700/20 transition-all"
           >
-            Fertig
+            {t('ga.doneBtn')}
           </button>
         </div>
       </div>
