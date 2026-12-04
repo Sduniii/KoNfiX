@@ -187,9 +187,11 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
   // Fetch device details when selectedAddress changes
   useEffect(() => {
     if (!selectedAddress) return
+    let cancelled = false
     setLoadingDetail(true)
     queryDeviceInfo(selectedAddress)
       .then((det) => {
+        if (cancelled) return
         setDeviceDetail(det)
         setLoadingDetail(false)
         if (det && det.reachable) {
@@ -211,9 +213,13 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
         }
       })
       .catch((_) => {
+        if (cancelled) return
         setDeviceDetail(null)
         setLoadingDetail(false)
       })
+    return () => {
+      cancelled = true
+    }
   }, [selectedAddress])
 
   // Start Line Scan

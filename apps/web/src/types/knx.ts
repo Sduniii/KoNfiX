@@ -62,6 +62,16 @@ export interface ComObjectFlags {
   update: boolean
 }
 
+export interface ComObjectDynamicVariant {
+  object_text?: string | null
+  object_text_en?: string | null
+  function_text?: string | null
+  function_text_en?: string | null
+  dpt?: string | null
+  object_size?: string | null
+  conditions: ParameterCondition[]
+}
+
 export interface CommunicationObject {
   id: string
   number: number
@@ -76,6 +86,7 @@ export interface CommunicationObject {
   group_addresses: string[]
   group_address_ids: string[]
   depends_on?: ParameterDependency | null
+  dynamic_variants?: ComObjectDynamicVariant[]
 }
 
 export interface ParameterOption {

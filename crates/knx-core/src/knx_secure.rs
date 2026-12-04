@@ -314,9 +314,9 @@ pub async fn establish_secure_session(
     }
 
     let mut resp_body = vec![0u8; total_resp_len - 6];
-    stream
-        .read_exact(&mut resp_body)
+    tokio::time::timeout(Duration::from_millis(4000), stream.read_exact(&mut resp_body))
         .await
+        .map_err(|_| "Gateway timed out waiting for SESSION_RESPONSE body".to_string())?
         .map_err(|e| format!("Error receiving SESSION_RESPONSE body: {}", e))?;
 
     let session_id = u16::from_be_bytes([resp_body[0], resp_body[1]]);
@@ -378,9 +378,9 @@ pub async fn establish_secure_session(
     }
 
     let mut wrap_rest = vec![0u8; wrap_len - 6];
-    stream
-        .read_exact(&mut wrap_rest)
+    tokio::time::timeout(Duration::from_millis(4000), stream.read_exact(&mut wrap_rest))
         .await
+        .map_err(|_| "Gateway timed out waiting for SESSION_STATUS body".to_string())?
         .map_err(|e| format!("Error reading SECURE_WRAPPER body: {}", e))?;
 
     let mut full_wrap_pkt = Vec::with_capacity(wrap_len);

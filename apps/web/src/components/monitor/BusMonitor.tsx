@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import {
   Activity,
   Trash2,
@@ -33,9 +33,10 @@ import {
 } from '../../services/api'
 import { lookupDpt } from '../../utils/dptRegistry'
 import { useTranslation } from '../../i18n/I18nContext'
+import { useBusTelegrams } from '../../services/useBusMonitor'
 
 interface BusMonitorProps {
-  telegrams: KnxTelegram[]
+  telegrams?: KnxTelegram[]
   isConnected: boolean
   isPaused: boolean
   onClear: () => void
@@ -44,7 +45,7 @@ interface BusMonitorProps {
 }
 
 export const BusMonitor: React.FC<BusMonitorProps> = ({
-  telegrams,
+  telegrams: telegramsProp,
   isConnected,
   isPaused,
   onClear,
@@ -52,6 +53,8 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
   project,
 }) => {
   const { t } = useTranslation()
+  const storeTelegrams = useBusTelegrams()
+  const telegrams = telegramsProp ?? storeTelegrams
   const [isOpen, setIsOpen] = useState(false)
   const [filterText, setFilterText] = useState('')
   const [showSender, setShowSender] = useState(false)
@@ -100,10 +103,16 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
     }
   }, [isOpen])
 
-  // Helper to find GA info from project
-  const getGaInfo = (address: string) => {
-    return project?.group_addresses?.find((g) => g.address === address)
-  }
+  // O(1) GA lookup map
+  const gaByAddress = useMemo(() => {
+    const map = new Map<string, (typeof project extends null | undefined ? never : NonNullable<typeof project>['group_addresses'][number])>()
+    for (const g of project?.group_addresses ?? []) {
+      map.set(g.address, g)
+    }
+    return map
+  }, [project?.group_addresses])
+
+  const getGaInfo = (address: string) => gaByAddress.get(address)
 
   // Auto-fill DPT when GA is selected from project
   const handleSelectGa = (addr: string) => {
@@ -183,58 +192,55 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
     }
   }
 
-  const filteredTelegrams = (telegrams || []).filter((t) => {
-    if (!t || typeof t !== 'object' || !t.destination) return false
+  const filteredTelegrams = useMemo(() => {
+    if (!isOpen) return []
+    const srcLower = sourceFilter.toLowerCase()
+    const srcIsWild = srcLower.endsWith('*')
+    const srcPrefix = srcIsWild ? srcLower.slice(0, -1) : srcLower
+    const destLower = destFilter.toLowerCase()
+    const destIsWild = destLower.endsWith('*')
+    const destPrefix = destIsWild ? destLower.slice(0, -1) : destLower
+    const typeLower = typeFilter !== 'ALL' ? typeFilter.toLowerCase() : ''
+    const q = filterText.toLowerCase()
 
-    // Filter matrix checks
-    if (sourceFilter) {
-      const s = sourceFilter.toLowerCase()
-      if (s.endsWith('*')) {
-        if (!t.source.toLowerCase().startsWith(s.slice(0, -1))) return false
-      } else if (!t.source.toLowerCase().includes(s)) {
-        return false
+    return (telegrams || []).filter((t) => {
+      if (!t || typeof t !== 'object' || !t.destination) return false
+
+      if (srcLower) {
+        const sVal = t.source.toLowerCase()
+        if (srcIsWild ? !sVal.startsWith(srcPrefix) : !sVal.includes(srcLower)) return false
       }
-    }
 
-    if (destFilter) {
-      const d = destFilter.toLowerCase()
-      if (d.endsWith('*')) {
-        if (!t.destination.toLowerCase().startsWith(d.slice(0, -1))) return false
-      } else if (!t.destination.toLowerCase().includes(d)) {
-        return false
+      if (destLower) {
+        const dVal = t.destination.toLowerCase()
+        if (destIsWild ? !dVal.startsWith(destPrefix) : !dVal.includes(destLower)) return false
       }
-    }
 
-    if (typeFilter !== 'ALL') {
-      if (!t.telegram_type.toLowerCase().includes(typeFilter.toLowerCase())) return false
-    }
+      if (typeLower && !t.telegram_type.toLowerCase().includes(typeLower)) return false
 
-    if (dptFilter !== 'ALL') {
-      if (!t.dpt.startsWith(dptFilter)) return false
-    }
+      if (dptFilter !== 'ALL' && !t.dpt.startsWith(dptFilter)) return false
 
-    // Quick text filter
-    if (filterText) {
-      const q = filterText.toLowerCase()
-      const info = getGaInfo(t.destination)
-      const dest = (t.destination || '').toLowerCase()
-      const src = (t.source || '').toLowerCase()
-      const val = (t.value_formatted || '').toLowerCase()
-      const dpt = (t.dpt || '').toLowerCase()
-      const name = (info?.name || '').toLowerCase()
-      const desc = (info?.description || '').toLowerCase()
-      return (
-        dest.includes(q) ||
-        src.includes(q) ||
-        val.includes(q) ||
-        dpt.includes(q) ||
-        name.includes(q) ||
-        desc.includes(q)
-      )
-    }
+      if (q) {
+        const info = gaByAddress.get(t.destination)
+        const dest = (t.destination || '').toLowerCase()
+        const src = (t.source || '').toLowerCase()
+        const val = (t.value_formatted || '').toLowerCase()
+        const dpt = (t.dpt || '').toLowerCase()
+        const name = (info?.name || '').toLowerCase()
+        const desc = (info?.description || '').toLowerCase()
+        return (
+          dest.includes(q) ||
+          src.includes(q) ||
+          val.includes(q) ||
+          dpt.includes(q) ||
+          name.includes(q) ||
+          desc.includes(q)
+        )
+      }
 
-    return true
-  })
+      return true
+    })
+  }, [isOpen, telegrams, sourceFilter, destFilter, typeFilter, dptFilter, filterText, gaByAddress])
 
   // Tag color by trade
   const getTradeBadgeColor = (desc: string) => {

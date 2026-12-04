@@ -14,18 +14,22 @@ import {
   fetchAppVersion,
   fetchProject,
   updateProject,
+  patchNodePositions,
+  addProjectBlock,
   updateDevicePosition,
   triggerAutoRoute,
   simulateAction,
   getGatewayStatus,
   connectPins,
   disconnectPins,
+  disconnectPinsBatch,
   saveStorageProject,
   fetchStorageView,
   saveStorageView,
   sendKnxTelegram,
+  DeviceKoLinksDelta,
 } from './services/api'
-import { useBusMonitor } from './services/useBusMonitor'
+import { useBusConnection, subscribeTelegram } from './services/useBusMonitor'
 import { Header } from './components/layout/Header'
 import { RoomTabBar } from './components/layout/RoomTabBar'
 import { LeftSidebar } from './components/sidebar/LeftSidebar'
@@ -52,6 +56,44 @@ const ProgrammingJobDrawer = React.lazy(() => import('./components/programming/P
 const OpenProjectModal = React.lazy(() => import('./components/storage/OpenProjectModal').then(m => ({ default: m.OpenProjectModal })))
 const StorageSettingsModal = React.lazy(() => import('./components/storage/StorageSettingsModal').then(m => ({ default: m.StorageSettingsModal })))
 const ProjectCompareModal = React.lazy(() => import('./components/compare/ProjectCompareModal').then(m => ({ default: m.ProjectCompareModal })))
+
+function applyDeviceKoLinks(devices: KnxDevice[], links?: DeviceKoLinksDelta[]): KnxDevice[] {
+  if (!links) return devices
+  const byDevice = new Map<string, Map<number, DeviceKoLinksDelta>>()
+  for (const link of links) {
+    let inner = byDevice.get(link.device_id)
+    if (!inner) {
+      inner = new Map()
+      byDevice.set(link.device_id, inner)
+    }
+    inner.set(link.ko_number, link)
+  }
+
+  let anyDeviceChanged = false
+  const nextDevices = devices.map((dev) => {
+    if (!dev.communication_objects) return dev
+    const devLinks = byDevice.get(dev.id)
+    let koChanged = false
+    const nextKos = dev.communication_objects.map((ko) => {
+      const link = devLinks?.get(ko.number)
+      const nextAddrs = link ? link.group_addresses : []
+      const nextIds = link ? link.group_address_ids : []
+      const sameAddrs =
+        (ko.group_addresses?.length ?? 0) === nextAddrs.length &&
+        nextAddrs.every((a, idx) => ko.group_addresses[idx] === a)
+      const sameIds =
+        (ko.group_address_ids?.length ?? 0) === nextIds.length &&
+        nextIds.every((id, idx) => ko.group_address_ids[idx] === id)
+      if (sameAddrs && sameIds) return ko
+      koChanged = true
+      return { ...ko, group_addresses: nextAddrs, group_address_ids: nextIds }
+    })
+    if (!koChanged) return dev
+    anyDeviceChanged = true
+    return { ...dev, communication_objects: nextKos }
+  })
+  return anyDeviceChanged ? nextDevices : devices
+}
 
 function WorkspaceFallback({ label }: { label: string }) {
   return (
@@ -131,17 +173,49 @@ export function App() {
   const [isRouting, setIsRouting] = useState<boolean>(false)
   const [loading, setLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
+  const [retryStatus, setRetryStatus] = useState<string | null>(null)
 
   const {
-    telegrams,
     isConnected: isWsConnected,
     isPaused,
     clearTelegrams,
     togglePause,
-  } = useBusMonitor()
+  } = useBusConnection()
 
-  // Debounced auto-save of project mutations (e.g. node dragging)
+  // Debounced auto-save of project mutations
   const saveTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pendingPositionsRef = React.useRef<Map<string, { x: number; y: number }>>(new Map())
+  const posSaveTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const flushPendingPositions = useCallback(async () => {
+    if (pendingPositionsRef.current.size === 0) return
+    const batch = Array.from(pendingPositionsRef.current.entries()).map(([id, pos]) => ({
+      id,
+      x: pos.x,
+      y: pos.y,
+    }))
+    pendingPositionsRef.current.clear()
+    try {
+      await patchNodePositions(batch)
+    } catch (err) {
+      console.error('Failed to patch node positions:', err)
+    }
+  }, [])
+
+  const debouncedPatchPosition = useCallback(
+    (id: string, x: number, y: number) => {
+      pendingPositionsRef.current.set(id, { x, y })
+      if (posSaveTimeoutRef.current) {
+        clearTimeout(posSaveTimeoutRef.current)
+      }
+      posSaveTimeoutRef.current = setTimeout(() => {
+        posSaveTimeoutRef.current = null
+        void flushPendingPositions()
+      }, 350)
+    },
+    [flushPendingPositions]
+  )
+
   const debouncedSaveProject = useCallback(() => {
     if (saveTimeoutRef.current) {
       clearTimeout(saveTimeoutRef.current)
@@ -197,8 +271,8 @@ export function App() {
   // Initial load with backend retry
   useEffect(() => {
     let cancelled = false
-    const MAX_RETRIES = 12
-    const RETRY_DELAY_MS = 5000
+    const MAX_RETRIES = 15
+    const RETRY_DELAY_MS = 800
 
     const tryLoad = async () => {
       for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
@@ -206,6 +280,8 @@ export function App() {
         try {
           const p = await fetchProject()
           if (cancelled) return
+          setError(null)
+          setRetryStatus(null)
           setProject(p)
           projectRef.current = p
           setLoading(false)
@@ -236,14 +312,14 @@ export function App() {
         } catch {
           if (cancelled) return
           if (attempt < MAX_RETRIES) {
-            setError(`KoNFix Backend verbinden... (Versuch ${attempt}/${MAX_RETRIES})`)
+            setRetryStatus(`KoNfiX Backend verbinden... (Versuch ${attempt}/${MAX_RETRIES})`)
             await new Promise<void>((resolve) => {
               const timer = setTimeout(resolve, RETRY_DELAY_MS)
-              // Store timer ID is not needed since we check `cancelled` after each retry
               void timer
             })
           } else {
-            setError('Backend nicht erreichbar. Stelle sicher, dass der KoNFix-Daemon läuft (cargo run in crates/knx-core).')
+            setRetryStatus(null)
+            setError('Backend nicht erreichbar. Stelle sicher, dass der KoNfiX-Daemon läuft (cargo run in crates/knx-core).')
             setLoading(false)
           }
         }
@@ -289,6 +365,19 @@ export function App() {
 
   const handleSaveProject = useCallback(async () => {
     if (!project) return
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current)
+      saveTimeoutRef.current = null
+    }
+    if (posSaveTimeoutRef.current) {
+      clearTimeout(posSaveTimeoutRef.current)
+      posSaveTimeoutRef.current = null
+      pendingPositionsRef.current.clear()
+    }
+    if (viewSaveTimeoutRef.current) {
+      clearTimeout(viewSaveTimeoutRef.current)
+      viewSaveTimeoutRef.current = null
+    }
     try {
       setIsSaving(true)
       // 1. Sync full in-memory client state to backend & save project to disk
@@ -314,6 +403,15 @@ export function App() {
       setIsSaving(false)
     }
   }, [project, activeWorkspace, selectedRoomId, selectedBlockId])
+
+  // Clear pending auto-save timers on unmount
+  useEffect(() => {
+    return () => {
+      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current)
+      if (posSaveTimeoutRef.current) clearTimeout(posSaveTimeoutRef.current)
+      if (viewSaveTimeoutRef.current) clearTimeout(viewSaveTimeoutRef.current)
+    }
+  }, [])
 
   // Keyboard shortcut Ctrl+S / Cmd+S
   useEffect(() => {
@@ -378,103 +476,120 @@ export function App() {
     })
   }, [])
 
-  // Live Bus Telegram synchronization: update block states in real-time when telegram arrives
+  const gaByAddressRef = React.useRef<Map<string, GroupAddress>>(new Map())
   useEffect(() => {
-    if (telegrams.length === 0 || !project) return
-    const latest = telegrams[0] // latest telegram is at index 0
-    if (!latest || !latest.destination) return
+    const map = new Map<string, GroupAddress>()
+    for (const g of project?.group_addresses ?? []) {
+      map.set(g.address, g)
+    }
+    gaByAddressRef.current = map
+  }, [project?.group_addresses])
 
-    // Find if destination matches any GroupAddress in project
-    const ga = project.group_addresses.find((g) => g.address === latest.destination)
-    if (!ga) return
+  // Live Bus Telegram synchronization: update block states in real-time on every incoming telegram
+  useEffect(() => {
+    return subscribeTelegram((latest) => {
+      if (!latest || !latest.destination) return
+      const ga = gaByAddressRef.current.get(latest.destination)
+      if (!ga) return
 
-    // Check if any block has a pin with this group_address_id
-    setProject((prev) => {
-      if (!prev) return prev
-      let hasChange = false
-      const nextBlocks = prev.blocks.map((block) => {
-        const hasMatchingInput = block.inputs.some((p) => p.group_address_id === ga.id)
-        const hasMatchingOutput = block.outputs.some((p) => p.group_address_id === ga.id)
+      setProject((prev) => {
+        if (!prev) return prev
+        let hasChange = false
+        const nextBlocks = prev.blocks.map((block) => {
+          const hasMatchingInput = block.inputs.some((p) => p.group_address_id === ga.id)
+          const hasMatchingOutput = block.outputs.some((p) => p.group_address_id === ga.id)
 
-        if (!hasMatchingInput && !hasMatchingOutput) return block
+          if (!hasMatchingInput && !hasMatchingOutput) return block
 
-        const valStr = latest.value_formatted.toLowerCase().trim()
-        const numVal = parseFloat(valStr)
-        const isNumeric = !isNaN(numVal)
+          const valStr = latest.value_formatted.toLowerCase().trim()
+          const numVal = parseFloat(valStr)
+          const isNumeric = !isNaN(numVal)
 
-        if (block.block_type === 'BlindController') {
-          if (valStr.includes('%') || (isNumeric && numVal >= 0 && numVal <= 100 && !valStr.includes('c'))) {
-            if (block.state?.position === numVal) return block
-            hasChange = true
-            return {
-              ...block,
-              state: { ...block.state, position: numVal, current_position: numVal },
+          if (block.block_type === 'BlindController') {
+            if (valStr.includes('%') || (isNumeric && numVal >= 0 && numVal <= 100 && !valStr.includes('c'))) {
+              if (block.state?.position === numVal) return block
+              hasChange = true
+              return {
+                ...block,
+                state: { ...block.state, position: numVal, current_position: numVal },
+              }
+            } else if (valStr === '1' || valStr === 'true' || valStr === 'ein' || valStr.includes('ab') || valStr.includes('auf')) {
+              const isDown = ga.name.toLowerCase().includes('ab')
+              if (block.state?.is_moving === true && block.state?.direction === (isDown ? 'down' : 'up')) return block
+              hasChange = true
+              return {
+                ...block,
+                state: { ...block.state, is_moving: true, direction: isDown ? 'down' : 'up' },
+              }
+            } else if (valStr === '0' || valStr === 'false' || valStr === 'aus' || valStr.includes('stopp')) {
+              if (block.state?.is_moving === false) return block
+              hasChange = true
+              return {
+                ...block,
+                state: { ...block.state, is_moving: false },
+              }
             }
-          } else if (valStr === '1' || valStr === 'true' || valStr === 'ein' || valStr.includes('ab') || valStr.includes('auf')) {
-            const isDown = ga.name.toLowerCase().includes('ab')
-            if (block.state?.is_moving === true && block.state?.direction === (isDown ? 'down' : 'up')) return block
-            hasChange = true
-            return {
-              ...block,
-              state: { ...block.state, is_moving: true, direction: isDown ? 'down' : 'up' },
+          } else if (block.block_type === 'LightController') {
+            if (valStr === '1' || valStr === 'true' || valStr === 'ein' || valStr === 'on') {
+              if (block.state?.is_on === true) return block
+              hasChange = true
+              return {
+                ...block,
+                state: { ...block.state, is_on: true, brightness: block.state?.brightness || 100 },
+              }
+            } else if (valStr === '0' || valStr === 'false' || valStr === 'aus' || valStr === 'off') {
+              if (block.state?.is_on === false) return block
+              hasChange = true
+              return {
+                ...block,
+                state: { ...block.state, is_on: false },
+              }
+            } else if (isNumeric) {
+              const targetOn = numVal > 0
+              if (block.state?.brightness === numVal && block.state?.is_on === targetOn) return block
+              hasChange = true
+              return {
+                ...block,
+                state: { ...block.state, is_on: targetOn, brightness: numVal },
+              }
             }
-          } else if (valStr === '0' || valStr === 'false' || valStr === 'aus' || valStr.includes('stopp')) {
-            if (block.state?.is_moving === false) return block
-            hasChange = true
-            return {
-              ...block,
-              state: { ...block.state, is_moving: false },
+          } else if (block.block_type === 'ClimateController') {
+            if (isNumeric) {
+              if (block.state?.current_temp === numVal) return block
+              hasChange = true
+              return {
+                ...block,
+                state: { ...block.state, current_temp: numVal },
+              }
             }
           }
-        } else if (block.block_type === 'LightController') {
-          if (valStr === '1' || valStr === 'true' || valStr === 'ein' || valStr === 'on') {
-            if (block.state?.is_on === true) return block
-            hasChange = true
-            return {
-              ...block,
-              state: { ...block.state, is_on: true, brightness: block.state?.brightness || 100 },
-            }
-          } else if (valStr === '0' || valStr === 'false' || valStr === 'aus' || valStr === 'off') {
-            if (block.state?.is_on === false) return block
-            hasChange = true
-            return {
-              ...block,
-              state: { ...block.state, is_on: false },
-            }
-          } else if (isNumeric) {
-            const targetOn = numVal > 0
-            if (block.state?.brightness === numVal && block.state?.is_on === targetOn) return block
-            hasChange = true
-            return {
-              ...block,
-              state: { ...block.state, is_on: targetOn, brightness: numVal },
-            }
-          }
-        } else if (block.block_type === 'ClimateController') {
-          if (isNumeric) {
-            if (block.state?.current_temp === numVal) return block
-            hasChange = true
-            return {
-              ...block,
-              state: { ...block.state, current_temp: numVal },
-            }
-          }
-        }
-        return block
+          return block
+        })
+
+        if (!hasChange) return prev
+        return { ...prev, blocks: nextBlocks }
       })
-
-      if (!hasChange) return prev
-      return { ...prev, blocks: nextBlocks }
     })
-  }, [telegrams, project?.group_addresses])
+  }, [])
 
-  // Auto-Route Trigger
+  // Auto-Route Trigger (uses slim delta response)
   const handleAutoRoute = useCallback(async () => {
     if (!project) return
     setIsRouting(true)
     try {
-      const updated = await triggerAutoRoute()
-      setProject(updated)
+      const slim = await triggerAutoRoute()
+      setProject((prev) => {
+        if (!prev) return prev
+        const next: Project = {
+          ...prev,
+          blocks: slim.blocks,
+          connections: slim.connections,
+          group_addresses: slim.group_addresses,
+          devices: applyDeviceKoLinks(prev.devices, slim.device_ko_links),
+        }
+        projectRef.current = next
+        return next
+      })
     } catch (e) {
       console.error('Auto route error:', e)
     } finally {
@@ -590,11 +705,27 @@ export function App() {
       }
 
       try {
-        const saved = await updateProject(updatedProject)
-        setProject(saved)
-        setSelectedBlockId(newBlock.id)
+        const res = await addProjectBlock(newBlock)
+        setProject((prev) => {
+          if (!prev) return prev
+          const next: Project = {
+            ...prev,
+            blocks: [...prev.blocks.filter((b) => b.id !== res.block.id), res.block],
+            group_addresses: res.group_addresses,
+          }
+          projectRef.current = next
+          return next
+        })
+        setSelectedBlockId(res.block.id)
       } catch (err) {
-        console.error('Failed to add block:', err)
+        console.warn('Delta add-block failed, falling back to full project save:', err)
+        try {
+          const saved = await updateProject(updatedProject)
+          setProject(saved)
+          setSelectedBlockId(newBlock.id)
+        } catch (fallbackErr) {
+          console.error('Failed to add block:', fallbackErr)
+        }
       }
     },
     [project, selectedRoomId]
@@ -636,35 +767,127 @@ export function App() {
     [handleDeleteBlocks]
   )
 
-  // Delete connection(s)
+  // Delete connection(s) with instant optimistic update & fast batch API
   const handleDeleteConnections = useCallback(
     async (connectionIds: string[]) => {
       if (!project || connectionIds.length === 0) return
-      let currentProj = project
       const idSet = new Set(connectionIds)
-      for (const id of connectionIds) {
-        try {
-          const res = await disconnectPins(id)
-          if (res.project) {
-            currentProj = res.project
+
+      // 1. Optimistic update: sofort aus lokalem Zustand entfernen (0ms Latenz) & geteilte GAs an den Endpunkten lösen
+      setProject((prev) => {
+        if (!prev) return prev
+        const removedConns = prev.connections.filter((c) => idSet.has(c.id))
+        const remainingConns = prev.connections.filter((c) => !idSet.has(c.id))
+
+        // Map (devId:koNum) -> Set of GAs to remove
+        const gasToRemoveByKo = new Map<string, Set<string>>()
+
+        for (const conn of removedConns) {
+          const fkMatch = conn.from_pin.match(/^ko-(\d+)$/)
+          const tkMatch = conn.to_pin.match(/^ko-(\d+)$/)
+          if (!fkMatch || !tkMatch) continue
+          const fkNum = parseInt(fkMatch[1], 10)
+          const tkNum = parseInt(tkMatch[1], 10)
+
+          const fromDev = prev.devices.find((d) => d.id === conn.from_node_id)
+          const toDev = prev.devices.find((d) => d.id === conn.to_node_id)
+          const fromKo = fromDev?.communication_objects?.find((k) => k.number === fkNum)
+          const toKo = toDev?.communication_objects?.find((k) => k.number === tkNum)
+          if (!fromKo || !toKo) continue
+
+          const sharedGas = fromKo.group_addresses.filter((ga) => toKo.group_addresses.includes(ga))
+          for (const ga of sharedGas) {
+            // Prüfen, ob from_node_id:from_pin noch eine andere verbleibende Leitung mit dieser GA hat
+            const fromStillUsesGa = remainingConns.some((c) => {
+              const other =
+                c.from_node_id === conn.from_node_id && c.from_pin === conn.from_pin
+                  ? { devId: c.to_node_id, pin: c.to_pin }
+                  : c.to_node_id === conn.from_node_id && c.to_pin === conn.from_pin
+                    ? { devId: c.from_node_id, pin: c.from_pin }
+                    : null
+              if (!other) return false
+              const okMatch = other.pin.match(/^ko-(\d+)$/)
+              if (!okMatch) return false
+              const okNum = parseInt(okMatch[1], 10)
+              const otherKo = prev.devices
+                .find((d) => d.id === other.devId)
+                ?.communication_objects?.find((k) => k.number === okNum)
+              return otherKo?.group_addresses.includes(ga) ?? false
+            })
+            if (!fromStillUsesGa) {
+              const key = `${conn.from_node_id}:${fkNum}`
+              if (!gasToRemoveByKo.has(key)) gasToRemoveByKo.set(key, new Set())
+              gasToRemoveByKo.get(key)!.add(ga)
+            }
+
+            // Prüfen, ob to_node_id:to_pin noch eine andere verbleibende Leitung mit dieser GA hat
+            const toStillUsesGa = remainingConns.some((c) => {
+              const other =
+                c.from_node_id === conn.to_node_id && c.from_pin === conn.to_pin
+                  ? { devId: c.to_node_id, pin: c.to_pin }
+                  : c.to_node_id === conn.to_node_id && c.to_pin === conn.to_pin
+                    ? { devId: c.from_node_id, pin: c.from_pin }
+                    : null
+              if (!other) return false
+              const okMatch = other.pin.match(/^ko-(\d+)$/)
+              if (!okMatch) return false
+              const okNum = parseInt(okMatch[1], 10)
+              const otherKo = prev.devices
+                .find((d) => d.id === other.devId)
+                ?.communication_objects?.find((k) => k.number === okNum)
+              return otherKo?.group_addresses.includes(ga) ?? false
+            })
+            if (!toStillUsesGa) {
+              const key = `${conn.to_node_id}:${tkNum}`
+              if (!gasToRemoveByKo.has(key)) gasToRemoveByKo.set(key, new Set())
+              gasToRemoveByKo.get(key)!.add(ga)
+            }
           }
-        } catch (err) {
-          console.error(`Failed to disconnect pin ${id} via API:`, err)
+        }
+
+        const gaAddrToId = new Map(prev.group_addresses.map((g) => [g.address, g.id]))
+
+        const nextDevices =
+          gasToRemoveByKo.size === 0
+            ? prev.devices
+            : prev.devices.map((dev) => {
+                let devChanged = false
+                const nextKos = (dev.communication_objects ?? []).map((ko) => {
+                  const toDrop = gasToRemoveByKo.get(`${dev.id}:${ko.number}`)
+                  if (!toDrop || toDrop.size === 0) return ko
+                  devChanged = true
+                  const dropIds = new Set(
+                    Array.from(toDrop)
+                      .map((a) => gaAddrToId.get(a))
+                      .filter((id): id is string => Boolean(id))
+                  )
+                  return {
+                    ...ko,
+                    group_addresses: ko.group_addresses.filter((a) => !toDrop.has(a)),
+                    group_address_ids: ko.group_address_ids.filter((id) => !dropIds.has(id)),
+                  }
+                })
+                return devChanged ? { ...dev, communication_objects: nextKos } : dev
+              })
+
+        const updated: Project = {
+          ...prev,
+          devices: nextDevices,
+          connections: remainingConns,
+        }
+        projectRef.current = updated
+        return updated
+      })
+
+      // 2. Im Hintergrund schnell per Batch-API an das Backend senden (kein blockierender 38MB-Transfer)
+      try {
+        await disconnectPinsBatch(connectionIds)
+      } catch (batchErr) {
+        console.warn('Batch disconnect failed, attempting fallback:', batchErr)
+        for (const id of connectionIds) {
+          disconnectPins(id).catch((err) => console.error(`Failed to disconnect pin ${id}:`, err))
         }
       }
-      // Fallback: If any requested connection was not removed via API, clean up locally and sync once
-      const remainingUnwanted = currentProj.connections.some((c) => idSet.has(c.id))
-      if (remainingUnwanted) {
-        try {
-          currentProj = await updateProject({
-            ...currentProj,
-            connections: currentProj.connections.filter((c) => !idSet.has(c.id)),
-          })
-        } catch (updateErr) {
-          console.error('Failed to update project after fallback connection deletion:', updateErr)
-        }
-      }
-      setProject(currentProj)
     },
     [project]
   )
@@ -708,15 +931,25 @@ export function App() {
         projectRef.current = next
         return next
       })
-      debouncedSaveProject()
+      debouncedPatchPosition(id, x, y)
     },
-    [debouncedSaveProject]
+    [debouncedPatchPosition]
   )
 
   // Batch update positions for function blocks, KNX devices, and channels (e.g. from Auto-Layout)
   const handleUpdateNodesPositions = useCallback(
     (positions: { id: string; x: number; y: number }[]) => {
       if (positions.length === 0) return
+      // Clear any pending debounced auto-save from previous node dragging
+      if (saveTimeoutRef.current) {
+        clearTimeout(saveTimeoutRef.current)
+        saveTimeoutRef.current = null
+      }
+      if (posSaveTimeoutRef.current) {
+        clearTimeout(posSaveTimeoutRef.current)
+        posSaveTimeoutRef.current = null
+      }
+      pendingPositionsRef.current.clear()
       const posMap = new Map(positions.map((p) => [p.id, { x: p.x, y: p.y }]))
 
       setProject((prev) => {
@@ -744,8 +977,8 @@ export function App() {
           devices: nextDevices,
         }
         projectRef.current = updated
-        // Flush immediately to backend for auto-layout batch
-        updateProject(updated).catch((err) => {
+        // Flush immediately via lightweight delta endpoint
+        patchNodePositions(positions).catch((err) => {
           console.error('Failed to save layout positions:', err)
         })
         return updated
@@ -972,23 +1205,21 @@ export function App() {
 
   // Update device in project (e.g. from KO link or parameter change)
   const handleUpdateDevice = useCallback(
-    async (updatedDevice: KnxDevice) => {
-      if (!project) return
-      const updatedProject: Project = {
-        ...project,
-        devices: project.devices.map((d) => (d.id === updatedDevice.id ? updatedDevice : d)),
-      }
-      try {
-        const saved = await updateProject(updatedProject)
-        setProject(saved)
-        if (deviceForKoModal?.id === updatedDevice.id) {
-          setDeviceForKoModal(updatedDevice)
+    (updatedDevice: KnxDevice) => {
+      setProject((prev) => {
+        if (!prev) return prev
+        const updatedProject: Project = {
+          ...prev,
+          devices: prev.devices.map((d) => (d.id === updatedDevice.id ? updatedDevice : d)),
         }
-      } catch (err) {
-        console.error('Failed to update device:', err)
+        projectRef.current = updatedProject
+        return updatedProject
+      })
+      if (deviceForKoModal?.id === updatedDevice.id) {
+        setDeviceForKoModal(updatedDevice)
       }
     },
-    [project, deviceForKoModal]
+    [deviceForKoModal]
   )
 
   // Open KO & Parameter Modal for a device
@@ -1078,7 +1309,21 @@ export function App() {
       try {
         const res = await connectPins(fromNode, fromPin, toNode, toPin, connId)
         if (res.project) {
+          projectRef.current = res.project
           setProject(res.project)
+        } else if (res.blocks && res.connections && res.group_addresses) {
+          setProject((prev) => {
+            if (!prev) return prev
+            const next: Project = {
+              ...prev,
+              blocks: res.blocks!,
+              connections: res.connections!,
+              group_addresses: res.group_addresses!,
+              devices: applyDeviceKoLinks(prev.devices, res.device_ko_links),
+            }
+            projectRef.current = next
+            return next
+          })
         }
       } catch (err) {
         console.error('Failed to auto-wire pins via API, falling back:', err)
@@ -1136,13 +1381,12 @@ export function App() {
   }, [])
 
   if (loading) {
-    const isRetrying = error && error.includes('Versuch')
     return (
       <div className="w-screen h-screen bg-slate-950 flex flex-col items-center justify-center text-slate-300 gap-3">
         <Loader2 className="w-8 h-8 animate-spin text-emerald-400" />
         <div className="font-semibold text-sm">KoNfiX Engine wird geladen...</div>
-        {isRetrying && (
-          <div className="text-xs text-slate-500 font-mono">{error}</div>
+        {retryStatus && (
+          <div className="text-xs text-slate-500 font-mono">{retryStatus}</div>
         )}
       </div>
     )
@@ -1245,7 +1489,6 @@ export function App() {
                     console.error('Failed to auto-save floorplan update:', err)
                   }
                 }}
-                telegrams={telegrams}
                 onSendTelegram={async (dest, val, dpt) => {
                   try {
                     await sendKnxTelegram(dest, dpt || '1.001', val)
@@ -1358,7 +1601,6 @@ export function App() {
       {/* 3. Bottom Drawer: Live Bus Monitor */}
       <ErrorBoundary fallbackTitle="Fehler im Live-Bus-Monitor">
         <BusMonitor
-          telegrams={telegrams}
           isConnected={isWsConnected}
           isPaused={isPaused}
           onClear={clearTelegrams}

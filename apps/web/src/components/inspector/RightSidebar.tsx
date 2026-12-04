@@ -164,6 +164,10 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
 
   // Fetch dirty status whenever selectedDevice changes
   useEffect(() => {
+    setParamEdits({})
+    setLinkingKoNum(null)
+    setDeviceKoSearch('')
+    setDeviceParamSearch('')
     if (selectedDevice) {
       checkDeviceDirty(selectedDevice.id)
         .then(setDeviceDirty)
@@ -385,7 +389,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   Auto-GAs (KNX)
                 </span>
                 <span className="text-emerald-400 font-mono text-[10px]">
-                  {blockGas.length} {t('sidebar.autoGaGas')}
+                  {t('sidebar.autoGaGas', { count: blockGas.length })}
                 </span>
               </div>
 
@@ -1330,6 +1334,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                       try {
                         const upd = await updateDeviceParameters(selectedDevice.id, updates)
                         onUpdateDevice?.(upd)
+                        setParamEdits({})
                       } catch (e) {
                         console.error(e)
                       } finally {

@@ -509,7 +509,7 @@ pub struct KnxprojCatalogContext {
 /// Maximum allowed decompressed size for an XML entry in a project archive (64 MB)
 const MAX_DECOMPRESSED_ENTRY_SIZE: u64 = 64 * 1024 * 1024;
 
-fn extract_catalog_context(outer_zip: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>) -> KnxprojCatalogContext {
+pub fn extract_catalog_context(outer_zip: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>) -> KnxprojCatalogContext {
     use quick_xml::events::Event;
     use quick_xml::reader::Reader;
     use std::io::Read;
@@ -812,6 +812,18 @@ fn extract_o_part(ref_id: &str) -> Option<String> {
     None
 }
 
+fn extract_module_and_o_part(ref_id: &str) -> (Option<String>, Option<String>) {
+    let mut mod_part = None;
+    if let Some(md_pos) = ref_id.find("MD-") {
+        let rest = &ref_id[md_pos..];
+        let parts: Vec<&str> = rest.split('_').collect();
+        if parts.len() >= 2 && parts[1].starts_with("M-") {
+            mod_part = Some(format!("{}_{}", parts[0], parts[1]));
+        }
+    }
+    (mod_part, extract_o_part(ref_id))
+}
+
 fn attr_unescaped(val: &[u8]) -> String {
     let raw = String::from_utf8_lossy(val);
     quick_xml::escape::unescape(&raw).unwrap_or(std::borrow::Cow::Borrowed(&raw)).to_string()
@@ -1003,7 +1015,7 @@ pub fn parse_knxproj(file_bytes: &[u8], password: Option<&str>, default_name: &s
                 p_zip_name = Some(name);
                 break;
             } else if name.starts_with("P-") && (name.ends_with("/0.xml") || name.ends_with("\\0.xml")) {
-                let pid = name.split(|c| c == '/' || c == '\\').next().unwrap_or("P-0425");
+                let pid = name.split(['/', '\\']).next().unwrap_or("P-0425");
                 direct_project_id = Some(pid.to_string());
             }
         }
@@ -1016,31 +1028,43 @@ pub fn parse_knxproj(file_bytes: &[u8], password: Option<&str>, default_name: &s
 
     if let Some(pid) = direct_project_id {
         // Direct unencrypted project folder in outer archive (standard ETS unencrypted format)
+        use std::io::Read;
+        const MAX_XML_BYTES: u64 = 64 * 1024 * 1024;
         p_zip_name_resolved = format!("{}.zip", pid);
         let path_0_fwd = format!("{}/0.xml", pid);
-        let path_0_bck = format!("{}\\\\0.xml", pid);
+        let path_0_bck = format!("{}\\0.xml", pid);
         let path_p_fwd = format!("{}/project.xml", pid);
-        let path_p_bck = format!("{}\\\\project.xml", pid);
+        let path_p_bck = format!("{}\\project.xml", pid);
 
         let mut found_0 = false;
-        if let Ok(mut f0) = outer_zip.by_name(&path_0_fwd) {
-            let _ = std::io::copy(&mut f0, &mut xml_0_content);
-            found_0 = true;
+        if let Ok(f0) = outer_zip.by_name(&path_0_fwd) {
+            if std::io::copy(&mut f0.take(MAX_XML_BYTES), &mut xml_0_content).is_ok() {
+                found_0 = true;
+            } else {
+                xml_0_content.clear();
+            }
         }
         if !found_0 {
-            if let Ok(mut f0) = outer_zip.by_name(&path_0_bck) {
-                let _ = std::io::copy(&mut f0, &mut xml_0_content);
+            if let Ok(f0) = outer_zip.by_name(&path_0_bck) {
+                if std::io::copy(&mut f0.take(MAX_XML_BYTES), &mut xml_0_content).is_err() {
+                    xml_0_content.clear();
+                }
             }
         }
 
         let mut found_p = false;
-        if let Ok(mut fp) = outer_zip.by_name(&path_p_fwd) {
-            let _ = std::io::copy(&mut fp, &mut xml_project_content);
-            found_p = true;
+        if let Ok(fp) = outer_zip.by_name(&path_p_fwd) {
+            if std::io::copy(&mut fp.take(MAX_XML_BYTES), &mut xml_project_content).is_ok() {
+                found_p = true;
+            } else {
+                xml_project_content.clear();
+            }
         }
         if !found_p {
-            if let Ok(mut fp) = outer_zip.by_name(&path_p_bck) {
-                let _ = std::io::copy(&mut fp, &mut xml_project_content);
+            if let Ok(fp) = outer_zip.by_name(&path_p_bck) {
+                if std::io::copy(&mut fp.take(MAX_XML_BYTES), &mut xml_project_content).is_err() {
+                    xml_project_content.clear();
+                }
             }
         }
 
@@ -1048,42 +1072,61 @@ pub fn parse_knxproj(file_bytes: &[u8], password: Option<&str>, default_name: &s
             decrypt_success = true;
         }
     } else if let Some(p_name) = p_zip_name {
+        use std::io::Read;
+        const MAX_XML_BYTES: u64 = 64 * 1024 * 1024;
         p_zip_name_resolved = p_name.clone();
         let mut p_zip_bytes = Vec::new();
         {
-            let mut p_file = outer_zip
+            let p_file = outer_zip
                 .by_name(&p_name)
                 .map_err(|e| format!("Fehler beim Lesen von {}: {}", p_name, e))?;
-            std::io::copy(&mut p_file, &mut p_zip_bytes)
+            std::io::copy(&mut p_file.take(128 * 1024 * 1024), &mut p_zip_bytes)
                 .map_err(|e| format!("Fehler beim Extrahieren von {}: {}", p_name, e))?;
         }
+
+        let derived_ets6_key = password
+            .filter(|pwd| !pwd.trim().is_empty())
+            .map(derive_ets6_key);
 
         // 1. Try in-memory zip decryption with zip crate
         let p_reader = Cursor::new(&p_zip_bytes);
         if let Ok(mut inner_zip) = zip::ZipArchive::new(p_reader) {
-            let passwords: Vec<Option<String>> = if let Some(pwd) = password {
-                if !pwd.trim().is_empty() {
-                    vec![Some(derive_ets6_key(pwd)), Some(pwd.to_string()), None]
-                } else {
-                    vec![None]
-                }
-            } else {
-                vec![None]
-            };
+            let mut passwords: Vec<Option<String>> = Vec::new();
+            if let Some(ref dk) = derived_ets6_key {
+                passwords.push(Some(dk.clone()));
+            }
+            if let Some(pwd) = password.filter(|p| !p.trim().is_empty()) {
+                passwords.push(Some(pwd.to_string()));
+            }
+            passwords.push(None);
 
             for p_opt in passwords {
+                xml_0_content.clear();
                 let res_0 = match &p_opt {
-                    Some(p) => inner_zip.by_name_decrypt("0.xml", p.as_bytes()).map(|mut f| std::io::copy(&mut f, &mut xml_0_content)),
-                    None => inner_zip.by_name("0.xml").map(|mut f| std::io::copy(&mut f, &mut xml_0_content)),
+                    Some(p) => inner_zip
+                        .by_name_decrypt("0.xml", p.as_bytes())
+                        .and_then(|f| std::io::copy(&mut f.take(MAX_XML_BYTES), &mut xml_0_content).map_err(zip::result::ZipError::Io)),
+                    None => inner_zip
+                        .by_name("0.xml")
+                        .and_then(|f| std::io::copy(&mut f.take(MAX_XML_BYTES), &mut xml_0_content).map_err(zip::result::ZipError::Io)),
                 };
                 if res_0.is_ok() && !xml_0_content.is_empty() {
                     decrypt_success = true;
-                    let _ = match &p_opt {
-                        Some(p) => inner_zip.by_name_decrypt("project.xml", p.as_bytes()).map(|mut f| std::io::copy(&mut f, &mut xml_project_content)),
-                        None => inner_zip.by_name("project.xml").map(|mut f| std::io::copy(&mut f, &mut xml_project_content)),
+                    xml_project_content.clear();
+                    let res_p = match &p_opt {
+                        Some(p) => inner_zip
+                            .by_name_decrypt("project.xml", p.as_bytes())
+                            .and_then(|f| std::io::copy(&mut f.take(MAX_XML_BYTES), &mut xml_project_content).map_err(zip::result::ZipError::Io)),
+                        None => inner_zip
+                            .by_name("project.xml")
+                            .and_then(|f| std::io::copy(&mut f.take(MAX_XML_BYTES), &mut xml_project_content).map_err(zip::result::ZipError::Io)),
                     };
+                    if res_p.is_err() {
+                        xml_project_content.clear();
+                    }
                     break;
                 }
+                xml_0_content.clear();
             }
         }
 
@@ -1093,11 +1136,11 @@ pub fn parse_knxproj(file_bytes: &[u8], password: Option<&str>, default_name: &s
             let temp_file = temp_dir.join(format!("knx_import_{}.zip", Uuid::new_v4()));
             if std::fs::write(&temp_file, &p_zip_bytes).is_ok() {
                 let mut passwords_to_try = Vec::new();
-                if let Some(pwd) = password {
-                    if !pwd.trim().is_empty() {
-                        passwords_to_try.push(derive_ets6_key(pwd));
-                        passwords_to_try.push(pwd.to_string());
-                    }
+                if let Some(ref dk) = derived_ets6_key {
+                    passwords_to_try.push(dk.clone());
+                }
+                if let Some(pwd) = password.filter(|p| !p.trim().is_empty()) {
+                    passwords_to_try.push(pwd.to_string());
                 }
                 passwords_to_try.push(String::new());
 
@@ -1252,7 +1295,7 @@ pub fn enrich_project_from_knxproj(
                 p_zip_name = Some(name);
                 break;
             } else if name.starts_with("P-") && (name.ends_with("/0.xml") || name.ends_with("\\0.xml")) {
-                let pid = name.split(|c| c == '/' || c == '\\').next().unwrap_or("P-0425");
+                let pid = name.split(['/', '\\']).next().unwrap_or("P-0425");
                 direct_project_id = Some(pid.to_string());
             }
         }
@@ -1521,10 +1564,404 @@ pub fn enrich_project_from_knxproj(
                     }
                 }
             }
+
+            for cat_ko in &raw_app.communication_objects {
+                if let Some(existing_ko) = dev.communication_objects.iter_mut().find(|k| k.number == cat_ko.number) {
+                    if !cat_ko.dynamic_variants.is_empty()
+                        && (existing_ko.dynamic_variants.is_empty()
+                            || existing_ko.function_text == "Eingang Stellwert")
+                    {
+                        existing_ko.dynamic_variants = cat_ko.dynamic_variants.clone();
+                        if !cat_ko.function_text.is_empty() {
+                            existing_ko.function_text = cat_ko.function_text.clone();
+                        }
+                        enriched_count += 1;
+                    }
+                    if existing_ko.depends_on.is_none() && cat_ko.depends_on.is_some() {
+                        existing_ko.depends_on = cat_ko.depends_on.clone();
+                    }
+                }
+            }
+            crate::model::resolve_device_dynamic_kos(dev);
         }
     }
 
     Ok(enriched_count)
+}
+
+/// Infers the best matching target room for a device channel based on its name (e.g. "HK1 Wohnen 1 Couch" -> "Wohnen 1", "HK6 Bad" -> "Badezimmer", "HK7 Wohnen 2" -> "Schlafzimmer")
+pub fn infer_channel_target_room_id(ch_name: &str, rooms: &[Room], fallback_room_id: Option<Uuid>) -> Option<Uuid> {
+    let lower = ch_name.to_lowercase();
+    if lower.is_empty() {
+        return fallback_room_id;
+    }
+
+    // 1. Direct substring match with room name
+    for r in rooms {
+        let r_lower = r.name.to_lowercase();
+        if !r_lower.is_empty() && lower.contains(&r_lower) {
+            return Some(r.id);
+        }
+    }
+
+    // 2. Semantic aliases (e.g. "Bad" -> "Badezimmer", "Wohnen 2" / "HK7" -> "Schlafzimmer", "Wohnzimmer" -> "Wohnen 1")
+    if lower.contains("bad") {
+        if let Some(r) = rooms.iter().find(|r| r.name.to_lowercase().contains("bad")) {
+            return Some(r.id);
+        }
+    }
+    if lower.contains("schlaf") || lower.contains("wohnen 2") || lower.contains("hk7") {
+        if let Some(r) = rooms.iter().find(|r| {
+            let rl = r.name.to_lowercase();
+            rl.contains("schlaf") || rl.contains("wohnen 2") || rl.contains("kind")
+        }) {
+            return Some(r.id);
+        }
+    }
+    if lower.contains("wohnzimmer") || lower.contains("wohnen") || lower.contains("couch") || lower.contains("esstisch") {
+        if let Some(r) = rooms.iter().find(|r| {
+            let rl = r.name.to_lowercase();
+            rl.contains("wohnen") || rl.contains("wohnzimmer")
+        }) {
+            return Some(r.id);
+        }
+    }
+    if lower.contains("küche") || lower.contains("kueche") {
+        if let Some(r) = rooms.iter().find(|r| {
+            let rl = r.name.to_lowercase();
+            rl.contains("küche") || rl.contains("kueche")
+        }) {
+            return Some(r.id);
+        }
+    }
+    if lower.contains("flur") || lower.contains("diele") {
+        if let Some(r) = rooms.iter().find(|r| {
+            let rl = r.name.to_lowercase();
+            rl.contains("flur") || rl.contains("diele")
+        }) {
+            return Some(r.id);
+        }
+    }
+
+    fallback_room_id
+}
+
+/// Enriches an existing Project with dynamic KO variants, expanded ModuleDef channels, parameter offsets, and metadata from an assets.zip archive
+pub fn enrich_project_from_assets_zip(project: &mut Project, assets_zip_bytes: &[u8]) -> usize {
+    use std::io::Cursor;
+    let reader = Cursor::new(assets_zip_bytes);
+    let mut zip = match zip::ZipArchive::new(reader) {
+        Ok(z) => z,
+        Err(_) => return 0,
+    };
+    let catalog_ctx = extract_catalog_context(&mut zip);
+    let mut enriched_count = 0;
+
+    // Build GA address -> (ga_id, ga_name) map
+    let ga_info_map: HashMap<String, (Uuid, String)> = project
+        .group_addresses
+        .iter()
+        .map(|g| (g.address.clone(), (g.id, g.name.clone())))
+        .collect();
+
+    // Also build a map of which device IDs own which GA addresses (for re-routing connections after splitting multi-channel KOs)
+    let mut pending_conn_rewires: Vec<(Uuid, u32, u32, String)> = Vec::new(); // (actuator_dev_id, old_ko_num, new_ko_num, ga_addr)
+
+    let rooms_snapshot = project.rooms.clone();
+
+    for dev in &mut project.devices {
+        // Auto-assign channel target rooms if all channels currently point to the device's distribution room
+        for ch in &mut dev.channels {
+            let inferred_room = infer_channel_target_room_id(&ch.name, &rooms_snapshot, ch.room_id.or(dev.room_id));
+            if inferred_room.is_some() && ch.room_id != inferred_room && ch.room_id == dev.room_id {
+                ch.room_id = inferred_room;
+                enriched_count += 1;
+            }
+        }
+
+        let app_match = {
+            let mut found = None;
+            for (app_id, raw_app) in &catalog_ctx.app_programs {
+                if let Some(ref dev_app) = dev.application_program {
+                    if app_id == dev_app
+                        || dev_app.contains(app_id)
+                        || app_id.contains(dev_app)
+                        || &raw_app.name == dev_app
+                        || dev_app.contains(&raw_app.name)
+                        || raw_app.name.contains(dev_app)
+                    {
+                        found = Some(raw_app);
+                        break;
+                    }
+                }
+                if found.is_none() && !dev.parameters.is_empty() {
+                    let first_pid = &dev.parameters[0].id;
+                    if first_pid.starts_with(app_id) || raw_app.parameters.iter().any(|p| &p.id == first_pid) {
+                        found = Some(raw_app);
+                        break;
+                    }
+                }
+            }
+            found
+        };
+
+        if let Some(raw_app) = app_match {
+            if dev.assign_rules.is_empty() && !raw_app.assign_rules.is_empty() {
+                dev.assign_rules = raw_app.assign_rules.clone();
+            }
+
+            // 1. Add any newly expanded <Module> KOs (e.g. Kanal B..H KOs #41..#315) that were previously missing
+            for cat_ko in &raw_app.communication_objects {
+                if let Some(existing_ko) = dev.communication_objects.iter_mut().find(|k| k.number == cat_ko.number) {
+                    if !cat_ko.dynamic_variants.is_empty()
+                        && (existing_ko.dynamic_variants.is_empty()
+                            || existing_ko.function_text == "Eingang Stellwert")
+                    {
+                        existing_ko.dynamic_variants = cat_ko.dynamic_variants.clone();
+                        if !cat_ko.function_text.is_empty() {
+                            existing_ko.function_text = cat_ko.function_text.clone();
+                        }
+                        enriched_count += 1;
+                    }
+                    if existing_ko.depends_on.is_none() && cat_ko.depends_on.is_some() {
+                        existing_ko.depends_on = cat_ko.depends_on.clone();
+                    }
+                    if !existing_ko.id.contains("_M-") && cat_ko.id.contains("_M-") {
+                        existing_ko.id = cat_ko.id.clone();
+                        if !cat_ko.dpt.is_empty() && (existing_ko.dpt.is_empty() || existing_ko.dpt == "1.001") {
+                            existing_ko.dpt = cat_ko.dpt.clone();
+                        }
+                        enriched_count += 1;
+                    }
+                    if (existing_ko.object_text.is_empty() || existing_ko.object_text == "Kanal")
+                        && !cat_ko.object_text.is_empty()
+                        && cat_ko.object_text != "Kanal"
+                    {
+                        existing_ko.object_text = cat_ko.object_text.clone();
+                        enriched_count += 1;
+                    }
+                } else {
+                    dev.communication_objects.push(cat_ko.clone());
+                    enriched_count += 1;
+                }
+            }
+
+            // Deduplicate if both a legacy static KO and a module KO existed on the same number (e.g. two KO #14 or #15)
+            let mut deduped_cos: Vec<CommunicationObject> = Vec::with_capacity(dev.communication_objects.len());
+            for ko in dev.communication_objects.drain(..) {
+                if let Some(prev) = deduped_cos.iter_mut().find(|c| c.number == ko.number) {
+                    for ga in ko.group_addresses {
+                        if !prev.group_addresses.contains(&ga) {
+                            prev.group_addresses.push(ga);
+                        }
+                    }
+                    for gid in ko.group_address_ids {
+                        if !prev.group_address_ids.contains(&gid) {
+                            prev.group_address_ids.push(gid);
+                        }
+                    }
+                    if ko.id.contains("_M-") && !prev.id.contains("_M-") {
+                        prev.id = ko.id;
+                    }
+                    if prev.dynamic_variants.is_empty() && !ko.dynamic_variants.is_empty() {
+                        prev.dynamic_variants = ko.dynamic_variants;
+                    }
+                    if (prev.object_text.is_empty() || prev.object_text == "Kanal")
+                        && !ko.object_text.is_empty()
+                        && ko.object_text != "Kanal"
+                    {
+                        prev.object_text = ko.object_text;
+                    }
+                } else {
+                    deduped_cos.push(ko);
+                }
+            }
+            dev.communication_objects = deduped_cos;
+            dev.communication_objects.sort_by_key(|c| c.number);
+
+            // 2. Migrate collapsed multi-channel GAs from Kanal A (KOs #1..#40) onto their respective channels (Kanal B #41..#80, ..., Kanal G #241..#280)
+            let has_collapsed_channels = dev.channels.len() >= 4
+                && dev.communication_objects.iter().any(|k| k.number <= 40 && k.group_addresses.len() >= 4);
+
+            if has_collapsed_channels {
+                let mut moves: Vec<(u32, u32, String, Option<Uuid>)> = Vec::new(); // (from_ko, to_ko, ga_addr, ga_id)
+                for ko in &dev.communication_objects {
+                    if ko.number >= 1 && ko.number <= 40 && ko.group_addresses.len() > 1 {
+                        for (idx, ga_addr) in ko.group_addresses.iter().enumerate() {
+                            let ga_meta = ga_info_map.get(ga_addr);
+                            let ga_id_opt = ga_meta.map(|m| m.0);
+                            let ga_name_lower = ga_meta.map(|m| m.1.to_lowercase()).unwrap_or_default();
+
+                            // Determine target channel index (0 = Kanal A, 1 = Kanal B, ..., 6 = Kanal G)
+                            let ch_idx = if ga_name_lower.contains("heizkreis 1") || ga_name_lower.contains("hk1") || ga_name_lower.contains("wohnzimmer fenster") || ga_name_lower.contains("wohnzimmer couch") {
+                                0
+                            } else if ga_name_lower.contains("heizkreis 2") || ga_name_lower.contains("hk2") || ga_name_lower.contains("wohnzimmer esstisch") {
+                                1
+                            } else if ga_name_lower.contains("heizkreis 3") || ga_name_lower.contains("hk3") || ga_name_lower.contains("küche tisch") {
+                                2
+                            } else if ga_name_lower.contains("heizkreis 4") || ga_name_lower.contains("hk4") || ga_name_lower.contains("küche arbeitsbereich") {
+                                3
+                            } else if ga_name_lower.contains("heizkreis 5") || ga_name_lower.contains("hk5") || ga_name_lower.contains("flur") {
+                                4
+                            } else if ga_name_lower.contains("heizkreis 6") || ga_name_lower.contains("hk6") || ga_name_lower.contains("bad") {
+                                5
+                            } else if ga_name_lower.contains("heizkreis 7") || ga_name_lower.contains("hk7") || ga_name_lower.contains("schlafzimmer") || ga_name_lower.contains("wohnen 2") {
+                                6
+                            } else {
+                                idx
+                            };
+
+                            if ch_idx > 0 && ch_idx < 8 {
+                                let target_ko_num = (ch_idx as u32) * 40 + ko.number;
+                                moves.push((ko.number, target_ko_num, ga_addr.clone(), ga_id_opt));
+                            }
+                        }
+                    }
+                }
+
+                for (from_ko_num, to_ko_num, ga_addr, ga_id_opt) in moves {
+                    let target_exists = dev.communication_objects.iter().any(|k| k.number == to_ko_num);
+                    if target_exists {
+                        if let Some(src_ko) = dev.communication_objects.iter_mut().find(|k| k.number == from_ko_num) {
+                            src_ko.group_addresses.retain(|a| a != &ga_addr);
+                            if let Some(gid) = ga_id_opt {
+                                src_ko.group_address_ids.retain(|id| *id != gid);
+                            }
+                        }
+                        if let Some(dst_ko) = dev.communication_objects.iter_mut().find(|k| k.number == to_ko_num) {
+                            if !dst_ko.group_addresses.contains(&ga_addr) {
+                                dst_ko.group_addresses.push(ga_addr.clone());
+                            }
+                            if let Some(gid) = ga_id_opt {
+                                if !dst_ko.group_address_ids.contains(&gid) {
+                                    dst_ko.group_address_ids.push(gid);
+                                }
+                            }
+                        }
+                        pending_conn_rewires.push((dev.id, from_ko_num, to_ko_num, ga_addr));
+                        enriched_count += 1;
+                    }
+                }
+            }
+
+            crate::model::resolve_device_dynamic_kos(dev);
+
+            // Refresh visible_ko_numbers to include newly populated channel KOs
+            let active_linked: Vec<u32> = dev
+                .communication_objects
+                .iter()
+                .filter(|k| !k.group_addresses.is_empty() || !k.group_address_ids.is_empty())
+                .map(|k| k.number)
+                .collect();
+            for num in active_linked {
+                if !dev.visible_ko_numbers.contains(&num) {
+                    dev.visible_ko_numbers.push(num);
+                }
+            }
+            dev.visible_ko_numbers.sort_unstable();
+            dev.visible_ko_numbers.dedup();
+        }
+    }
+
+    // Rewire project.connections for split multi-channel KOs
+    if !pending_conn_rewires.is_empty() {
+        // Build lookup of (device_id, pin_name) -> Vec<String> (GAs on that pin)
+        let mut pin_gas: HashMap<(Uuid, String), Vec<String>> = HashMap::new();
+        for d in &project.devices {
+            for k in &d.communication_objects {
+                pin_gas.insert((d.id, format!("ko-{}", k.number)), k.group_addresses.clone());
+            }
+        }
+
+        for conn in &mut project.connections {
+            for (act_id, old_ko, new_ko, ga_addr) in &pending_conn_rewires {
+                let old_pin = format!("ko-{}", old_ko);
+                let new_pin = format!("ko-{}", new_ko);
+                if conn.to_node_id == *act_id && conn.to_pin == old_pin {
+                    if let Some(other_gas) = pin_gas.get(&(conn.from_node_id, conn.from_pin.clone())) {
+                        if other_gas.contains(ga_addr) {
+                            conn.to_pin = new_pin;
+                            enriched_count += 1;
+                            break;
+                        }
+                    }
+                } else if conn.from_node_id == *act_id && conn.from_pin == old_pin {
+                    if let Some(other_gas) = pin_gas.get(&(conn.to_node_id, conn.to_pin.clone())) {
+                        if other_gas.contains(ga_addr) {
+                            conn.from_pin = new_pin;
+                            enriched_count += 1;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Clean up any orphaned GA links where a wire was previously deleted from project.connections
+    // Specifically: if two device KOs share a GA (like 3/0/72 between 1.1.12 KO #108 and 1.1.2 KO #241),
+    // but there is NO WireConnection between them in project.connections (because the user deleted the wire earlier),
+    // unlink that orphaned GA from both KOs so the deleted wire doesn't leave phantom GA badges behind!
+    let mut connected_ko_pairs: std::collections::HashSet<(Uuid, String, Uuid, String)> = std::collections::HashSet::new();
+    for c in &project.connections {
+        connected_ko_pairs.insert((c.from_node_id, c.from_pin.clone(), c.to_node_id, c.to_pin.clone()));
+        connected_ko_pairs.insert((c.to_node_id, c.to_pin.clone(), c.from_node_id, c.from_pin.clone()));
+    }
+
+    // Collect all GAs that are linked to at least one pushbutton/sensor AND one actuator, but have 0 connections between any of their endpoints
+    let mut ga_endpoints: HashMap<String, Vec<(Uuid, u32, bool)>> = HashMap::new();
+    for d in &project.devices {
+        let is_sensor = d.name.to_lowercase().contains("taster") || d.model.to_lowercase().contains("taster");
+        for k in &d.communication_objects {
+            for ga in &k.group_addresses {
+                ga_endpoints.entry(ga.clone()).or_default().push((d.id, k.number, is_sensor));
+            }
+        }
+    }
+
+    let mut orphaned_gas_to_unlink: Vec<(Uuid, u32, String)> = Vec::new();
+    for (ga_addr, eps) in &ga_endpoints {
+        // Check if this GA has both a sensor endpoint and an actuator endpoint, AND originally would have been auto-wired
+        let has_sensor = eps.iter().any(|e| e.2);
+        let has_actuator = eps.iter().any(|e| !e.2);
+        if has_sensor && has_actuator && eps.len() == 2 {
+            let (d1, k1, _) = eps[0];
+            let (d2, k2, _) = eps[1];
+            let p1 = format!("ko-{}", k1);
+            let p2 = format!("ko-{}", k2);
+            // Check if both pins have transmit/write flags that would have created a WireConnection
+            let would_wire = {
+                let ko1 = project.devices.iter().find(|d| d.id == d1).and_then(|d| d.communication_objects.iter().find(|k| k.number == k1));
+                let ko2 = project.devices.iter().find(|d| d.id == d2).and_then(|d| d.communication_objects.iter().find(|k| k.number == k2));
+                if let (Some(c1), Some(c2)) = (ko1, ko2) {
+                    let s1 = c1.flags.transmit && !c1.flags.write;
+                    let s2 = c2.flags.transmit && !c2.flags.write;
+                    (s1 && !s2) || (!s1 && s2)
+                } else {
+                    false
+                }
+            };
+            if would_wire && !connected_ko_pairs.contains(&(d1, p1, d2, p2)) {
+                orphaned_gas_to_unlink.push((d1, k1, ga_addr.clone()));
+                orphaned_gas_to_unlink.push((d2, k2, ga_addr.clone()));
+            }
+        }
+    }
+
+    for (dev_id, ko_num, ga_addr) in orphaned_gas_to_unlink {
+        let ga_id_opt = ga_info_map.get(&ga_addr).map(|m| m.0);
+        if let Some(d) = project.devices.iter_mut().find(|d| d.id == dev_id) {
+            if let Some(k) = d.communication_objects.iter_mut().find(|k| k.number == ko_num) {
+                k.group_addresses.retain(|a| a != &ga_addr);
+                if let Some(gid) = ga_id_opt {
+                    k.group_address_ids.retain(|id| *id != gid);
+                }
+                enriched_count += 1;
+            }
+        }
+    }
+
+    enriched_count
 }
 
 /// Parses ETS 0.xml content with catalog context
@@ -1850,8 +2287,17 @@ pub fn parse_ets_project_xml(
                             }
 
                             if matched_idx.is_none() {
-                                if let Some(o_part) = extract_o_part(&raw_co.ref_id) {
-                                    matched_idx = cos.iter().position(|c| c.id == o_part || c.id.ends_with(&format!("_{}", o_part)));
+                                let (mod_part_opt, o_part_opt) = extract_module_and_o_part(&raw_co.ref_id);
+                                if let (Some(mod_part), Some(o_part)) = (mod_part_opt.as_ref(), o_part_opt.as_ref()) {
+                                    let combined = format!("{}_{}", mod_part, o_part);
+                                    matched_idx = cos.iter().position(|c| {
+                                        c.id == combined || c.id.ends_with(&format!("_{}", combined))
+                                    });
+                                }
+                                if matched_idx.is_none() {
+                                    if let Some(o_part) = o_part_opt {
+                                        matched_idx = cos.iter().position(|c| c.id == o_part || c.id.ends_with(&format!("_{}", o_part)));
+                                    }
                                 }
                             }
 
@@ -1879,6 +2325,7 @@ pub fn parse_ets_project_xml(
                                     group_address_ids: vec![],
                                     group_addresses: vec![],
                                     depends_on: None,
+                                    dynamic_variants: vec![],
                                 };
                                 cos.push(new_co);
                                 cos.last_mut().unwrap()
@@ -2009,11 +2456,12 @@ pub fn parse_ets_project_xml(
             if let Some(xml_id) = dev_xml_ids.get(&dev.id) {
                 if let Some(r_id) = device_ref_to_room.get(xml_id) {
                     dev.room_id = Some(*r_id);
-                    for ch in &mut dev.channels {
-                        ch.room_id = Some(*r_id);
-                    }
                 }
             }
+        }
+        let dev_room = dev.room_id;
+        for ch in &mut dev.channels {
+            ch.room_id = infer_channel_target_room_id(&ch.name, &rooms, dev_room);
         }
     }
 

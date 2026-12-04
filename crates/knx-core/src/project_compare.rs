@@ -428,11 +428,15 @@ mod tests {
 
     #[test]
     fn test_project_compare_differences_and_selective_merge() {
-        let mut base = Project::default();
-        base.name = "Projekt A".to_string();
+        let mut base = Project {
+            name: "Projekt A".to_string(),
+            ..Default::default()
+        };
 
-        let mut compare = Project::default();
-        compare.name = "Projekt B".to_string();
+        let mut compare = Project {
+            name: "Projekt B".to_string(),
+            ..Default::default()
+        };
 
         // Base has GA 1/0/0
         base.group_addresses.push(GroupAddress {
@@ -466,9 +470,11 @@ mod tests {
         });
 
         // Add a device to both, with a parameter difference
-        let mut dev_base = KnxDevice::default();
-        dev_base.individual_address = "1.1.1".to_string();
-        dev_base.name = "Schaltaktor".to_string();
+        let mut dev_base = KnxDevice {
+            individual_address: "1.1.1".to_string(),
+            name: "Schaltaktor".to_string(),
+            ..Default::default()
+        };
         dev_base.parameters.push(crate::model::DeviceParameter {
             id: "mode".to_string(),
             name: "mode".to_string(),
@@ -486,9 +492,11 @@ mod tests {
             ..Default::default()
         });
 
-        let mut dev_comp = KnxDevice::default();
-        dev_comp.individual_address = "1.1.1".to_string();
-        dev_comp.name = "Schaltaktor EG".to_string();
+        let mut dev_comp = KnxDevice {
+            individual_address: "1.1.1".to_string(),
+            name: "Schaltaktor EG".to_string(),
+            ..Default::default()
+        };
         dev_comp.parameters.push(crate::model::DeviceParameter {
             id: "mode".to_string(),
             name: "mode".to_string(),

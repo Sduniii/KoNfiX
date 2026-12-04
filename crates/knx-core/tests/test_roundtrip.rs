@@ -7,27 +7,22 @@ fn get_test_knxproj_bytes() -> Option<Vec<u8>> {
             return Some(bytes);
         }
     }
-    let default_path = "/tmp/example_project.knxproj";
-    if std::path::Path::new(default_path).exists() {
-        if let Ok(bytes) = std::fs::read(default_path) {
-            return Some(bytes);
-        }
-    }
     None
 }
 
 #[test]
-fn test_example_project_import_and_export() {
+fn test_ets_project_import_and_export() {
     let bytes = match get_test_knxproj_bytes() {
         Some(b) => b,
         None => {
-            eprintln!("Skipping test_example_project_import_and_export: test .knxproj not found (set KONFIX_TEST_KNXPROJ).");
+            eprintln!("Skipping test_ets_project_import_and_export: test .knxproj not found (set KONFIX_TEST_KNXPROJ).");
             return;
         }
     };
+    let password = std::env::var("KONFIX_TEST_PASSWORD").ok();
     
     // Import
-    let project = parse_knxproj(&bytes, Some("test"), "example_project_test")
+    let project = parse_knxproj(&bytes, password.as_deref(), "ets_roundtrip_test")
         .expect("Import failed");
     
     println!("Imported project: name='{}', GAs={}, devices={}, rooms={}", 
@@ -36,12 +31,12 @@ fn test_example_project_import_and_export() {
     assert!(!project.group_addresses.is_empty(), "GAs should not be empty");
     assert!(!project.devices.is_empty(), "Devices should not be empty");
     
-    // Export with password "test"
-    let exported_bytes = EtsExporter::export_knxproj(&project, Some("test"), None)
+    // Export
+    let exported_bytes = EtsExporter::export_knxproj(&project, password.as_deref(), None)
         .expect("Export failed");
     
     // Re-import exported project
-    let reimported = parse_knxproj(&exported_bytes, Some("test"), "example_project_reimported")
+    let reimported = parse_knxproj(&exported_bytes, password.as_deref(), "ets_roundtrip_reimported")
         .expect("Re-importing exported .knxproj failed");
 
     println!("Re-imported project: name='{}', GAs={}, devices={}, rooms={}",
@@ -50,25 +45,26 @@ fn test_example_project_import_and_export() {
     assert_eq!(reimported.group_addresses.len(), project.group_addresses.len(), "GA count must match");
     assert_eq!(reimported.devices.len(), project.devices.len(), "Device count must match");
     assert_eq!(reimported.rooms.len(), project.rooms.len(), "Room count must match");
-    assert_eq!(reimported.ets_project_id.as_deref(), Some("P-0645"), "Project ID must be P-0645");
+    assert_eq!(reimported.ets_project_id, project.ets_project_id, "Project ID must match");
 
-    println!("Successfully exported {} bytes to /tmp/konfix_example_project_export.knxproj and verified complete roundtrip!", exported_bytes.len());
+    println!("Successfully exported {} bytes and verified complete roundtrip!", exported_bytes.len());
 }
 
 #[test]
-fn test_example_project_unencrypted_export_and_reexport_comparison() {
+fn test_ets_project_unencrypted_export_and_reexport_comparison() {
     use std::io::Read;
 
     let bytes = match get_test_knxproj_bytes() {
         Some(b) => b,
         None => {
-            eprintln!("Skipping test_example_project_unencrypted_export_and_reexport_comparison: test .knxproj not found (set KONFIX_TEST_KNXPROJ).");
+            eprintln!("Skipping test_ets_project_unencrypted_export_and_reexport_comparison: test .knxproj not found (set KONFIX_TEST_KNXPROJ).");
             return;
         }
     };
+    let password = std::env::var("KONFIX_TEST_PASSWORD").ok();
 
     // Step 1: Initial import from reference knxproj
-    let project_orig = parse_knxproj(&bytes, Some("test"), "example_project_initial")
+    let project_orig = parse_knxproj(&bytes, password.as_deref(), "ets_roundtrip_initial")
         .expect("Initial import failed");
 
     // Step 2: Export 1 without password (unencrypted)
@@ -80,13 +76,13 @@ fn test_example_project_unencrypted_export_and_reexport_comparison() {
     println!("Export 1 (unencrypted) size: {} bytes", exported_1.len());
 
     // Step 3: Re-import Export 1 without password
-    let project_reimported = parse_knxproj(&exported_1, None, "example_project_reimported_unencrypted")
+    let project_reimported = parse_knxproj(&exported_1, None, "ets_roundtrip_reimported_unencrypted")
         .expect("Re-importing unencrypted Export 1 failed");
 
-    assert_eq!(project_reimported.group_addresses.len(), 436, "All 436 GAs must be present");
-    assert_eq!(project_reimported.devices.len(), 15, "All 15 devices must be present");
-    assert_eq!(project_reimported.rooms.len(), 6, "All 6 rooms must be present");
-    assert_eq!(project_reimported.ets_project_id.as_deref(), Some("P-0645"));
+    assert_eq!(project_reimported.group_addresses.len(), project_orig.group_addresses.len(), "All GAs must be preserved");
+    assert_eq!(project_reimported.devices.len(), project_orig.devices.len(), "All devices must be preserved");
+    assert_eq!(project_reimported.rooms.len(), project_orig.rooms.len(), "All rooms must be preserved");
+    assert_eq!(project_reimported.ets_project_id, project_orig.ets_project_id);
 
     // Step 4: Export 2 without password (re-export of re-imported)
     let exported_2 = EtsExporter::export_knxproj(&project_reimported, None, None)
@@ -101,14 +97,17 @@ fn test_example_project_unencrypted_export_and_reexport_comparison() {
     let mut zip_2 = zip::ZipArchive::new(std::io::Cursor::new(&exported_2)).unwrap();
 
     assert_eq!(zip_1.len(), zip_2.len(), "File count in both archives must be identical");
-    assert!(zip_1.by_name("P-0645.zip").is_err(), "Unencrypted export must not contain P-0645.zip");
-    assert!(zip_2.by_name("P-0645.zip").is_err(), "Unencrypted re-export must not contain P-0645.zip");
+    let pid = project_orig.ets_project_id.as_deref().unwrap_or("P-0001");
+    let zip_name = format!("{}.zip", pid);
+    assert!(zip_1.by_name(&zip_name).is_err(), "Unencrypted export must not contain {}", zip_name);
+    assert!(zip_2.by_name(&zip_name).is_err(), "Unencrypted re-export must not contain {}", zip_name);
 
+    let xml_0_path = format!("{}/0.xml", pid);
     let mut xml_0_1 = String::new();
-    zip_1.by_name("P-0645/0.xml").unwrap().read_to_string(&mut xml_0_1).unwrap();
+    zip_1.by_name(&xml_0_path).unwrap().read_to_string(&mut xml_0_1).unwrap();
 
     let mut xml_0_2 = String::new();
-    zip_2.by_name("P-0645/0.xml").unwrap().read_to_string(&mut xml_0_2).unwrap();
+    zip_2.by_name(&xml_0_path).unwrap().read_to_string(&mut xml_0_2).unwrap();
 
     // Verify 0.xml contents match
     assert_eq!(xml_0_1.len(), xml_0_2.len(), "0.xml size must be identical between Export 1 and Export 2");
@@ -117,10 +116,11 @@ fn test_example_project_unencrypted_export_and_reexport_comparison() {
     println!("0.xml identical comparison: SUCCESS ({} characters)", xml_0_1.len());
 
     // Verify project.xml contents match (excluding dynamic UTC export timestamps)
+    let px_path = format!("{}/project.xml", pid);
     let mut px_1 = String::new();
-    zip_1.by_name("P-0645/project.xml").unwrap().read_to_string(&mut px_1).unwrap();
+    zip_1.by_name(&px_path).unwrap().read_to_string(&mut px_1).unwrap();
     let mut px_2 = String::new();
-    zip_2.by_name("P-0645/project.xml").unwrap().read_to_string(&mut px_2).unwrap();
+    zip_2.by_name(&px_path).unwrap().read_to_string(&mut px_2).unwrap();
 
     let normalize_project_xml = |s: &str| -> String {
         s.lines()
@@ -183,9 +183,11 @@ async fn test_export_and_sign_knx_projekt_test() {
     std::fs::write(&temp_target, &bytes).expect("Failed to write knxproj file to temp");
     println!("Successfully wrote signed export to {}", temp_target.display());
 
-    let nextcloud_dir = std::path::Path::new("/tmp/konfix_export");
-    if nextcloud_dir.is_dir() {
-        let _ = std::fs::write(nextcloud_dir.join("KNX_Projekt_Test.knxproj"), &bytes);
+    if let Ok(export_dir) = std::env::var("KONFIX_TEST_EXPORT_DIR") {
+        let dir = std::path::Path::new(&export_dir);
+        if dir.is_dir() {
+            let _ = std::fs::write(dir.join("KNX_Projekt_Test.knxproj"), &bytes);
+        }
     }
 }
 

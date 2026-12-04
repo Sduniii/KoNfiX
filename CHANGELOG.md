@@ -5,6 +5,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ---
 
+## [2026.12.0] - 2026-12-04 (Delta API Performance, Stability Fixes & Automated UI E2E Suite)
+
+### Performance & Large-Project Optimization (`crates/knx-core`, `apps/web`)
+- **Delta Project Endpoints (`server.rs`, `api.ts`, `App.tsx`):** Added lightweight `PATCH /api/project/positions` and `POST /api/project/blocks`, plus `?slim=1` delta mode for `/api/wiring/connect` and `/api/project/auto-route`, eliminating redundant ~37 MB full-project roundtrips while preserving unchanged `KnxDevice` parameter references (`applyDeviceKoLinks`).
+- **Coalesced Non-Blocking Auto-Save (`storage.rs`, `server.rs`):** Moved `save_project` serialization and atomic disk writes to `tokio::task::spawn_blocking` and coalesced rapid follow-up saves via `save_pending`.
+- **128 MB Project Payload Limit (`server.rs`):** Raised `DefaultBodyLimit::max` to 128 MB on `/api/project`, `/api/storage/projects/save`, `/api/project/compare`, and `/api/project/merge` to prevent `413 Payload Too Large` on large real-world ETS projects.
+- **Post-Fit Canvas Virtualization & Initial Zoom (`FlowCanvas.tsx`):** Measured all nodes cleanly on mount/room switch (`initialZoom <= 1.0`) before enabling `onlyRenderVisibleElements` for projects with > 12 nodes, cutting bus-burst heap usage on large projects by ~50%.
+- **Hot-Path & Rendering Optimizations:** Eliminated excess allocations in `topology.rs`, `recorder.rs`, and `knxprod.rs`; decoupled live bus telegrams from `App` root re-renders via `useBusMonitor` (`useSyncExternalStore` + `subscribeTelegram`), added O(1) lookup maps in `FlowCanvas.tsx` and `DeviceKoParamModal.tsx`, and moved blocking I/O / heavy handlers to `spawn_blocking`.
+
+### Bug Fixes & UI Polish
+- **Backend Protocol & Safety Fixes (`crates/knx-core`):** Fixed 6-bit memory length chunking and cEMI bounds checking (`knxnet_ip.rs`, `programming.rs`), Segment 4 header bounds detection, UTF-8 safe `sanitize_project_name` & `Content-Disposition` headers, `encode_knx_float2` small-negative sign handling, `A_DeviceDescriptor_Read` APCI (`0x0300`), connection task cancellation & generation tracking (`knx_secure.rs`), XML escaping (`recorder.rs`), and simulator/timer edge cases (`simulator.rs`).
+- **Frontend Fixes (`apps/web`):** Fixed `KnxQrScanner.tsx` camera track leak, inverted GA filter in `KnxDeviceBlockNode.tsx`, DPT wire color prefix normalization (`KnxWireEdge.tsx`), live telegram ordering & input `Backspace`/`Delete` guard (`CadCanvas.tsx`), inspector/modal state resets (`RightSidebar.tsx`), and missing i18n parameter interpolations (`BlindBlockNode.tsx`, `RightSidebar.tsx`, `GaManagementModal.tsx`, `AddDeviceModal.tsx`, `de.ts`, `en.ts`).
+
+### Testing (`tools/test_ui_graph_perf.ts`, `package.json`)
+- **Automated UI Performance & Graph E2E Suite:** Added `puppeteer-core` headless E2E & CDP benchmark suite (`bun run test:ui`, with optional `--project <path>`) verifying initial render/zoom, 60 FPS node drag & persistence, interactive pin-to-pin wiring + Auto-GA, zero-overlap auto-layout, 40-telegram bus bursts, and workspace switching.
+
 ## [2026.10.7] - 2026-10-13 (Language Dropdown Z-Index Fix, Barycentric Wire Auto-Layout & Edge UX Polish)
 
 ### Header & UI Layering Fixes (`Header.tsx`, `RightSidebar.tsx`, `LeftSidebar.tsx`)
@@ -163,7 +179,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 - **Lossless ETS Project Roundtrip (`ets_export.rs`, `ets_import.rs`):** Preserves original ETS project identifiers (`ets_project_id`, `ets_guid`, `ets_last_used_puid`), project traces, and history metadata.
 - **KNX Data Secure Device Certificates:** Automatically generates and preserves `<DeviceCertificates>` (`SerialNumber`, `FDSK`) in `project.xml`, ensuring exported `.knxproj` archives open seamlessly in official ETS 6.2 without losing Data Secure keys or commissioning state.
 - **Dynamic Topology & Line Mapping:** Correctly maps devices to their respective ETS areas and lines (`P-XXXX-0_L-X-X`), preventing topology orphan errors upon ETS import.
-- **Automated Roundtrip Integration Tests (`tests/test_roundtrip.rs`):** Verified via full import, re-export, and byte/XML structure comparison against real-world ETS projects (`ExampleProject`).
+- **Automated Roundtrip Integration Tests (`tests/test_roundtrip.rs`):** Verified via full import, re-export, and byte/XML structure comparison against real-world ETS projects.
 
 ### Seamless i18n Localization & Elimination of Raw Keys
 - **Elimination of Raw Literal Translation Keys:** Completely resolved all unformatted translation key paths displayed in the UI (`rooms.title`, `sidebar.blocks`, `sidebar.devices`, `rooms.buildingHierarchy`, `common.devices`).

@@ -406,9 +406,11 @@ impl EtsExporter {
             if let Some(ref sec) = dev.security {
                 if sec.is_secure_enabled {
                     if let Some(ref fdsk) = sec.fdsk {
-                        let serial = dev
-                            .order_number
+                        let serial = sec
+                            .serial_number
                             .clone()
+                            .filter(|s| !s.trim().is_empty())
+                            .or_else(|| dev.order_number.clone())
                             .unwrap_or_else(|| format!("SN-{}", dev.individual_address.replace('.', "-")));
                         if !certificates.iter().any(|c| c.serial_number == serial) {
                             certificates.push(DeviceCertificateInfo {
@@ -1111,7 +1113,7 @@ impl EtsExporter {
         if p.starts_with(project_id) {
             p = &p[project_id.len()..];
         }
-        let cleaned = p.trim_start_matches(|c| c == '/' || c == '\\');
+        let cleaned = p.trim_start_matches(['/', '\\']);
         let parts: Vec<&str> = cleaned
             .split(['/', '\\'])
             .filter(|seg| !seg.is_empty() && *seg != "." && *seg != "..")
@@ -1281,6 +1283,11 @@ impl EtsExporter {
         // 1. Explicitly passed signing_key argument
         // 2. StorageSettings.signing_key (~/.konfix/settings.json)
         // 3. Environment variable KONFIX_SIGNING_KEY / KONFIX_SIGNING_KEY_PATH
+        #[cfg(not(test))]
+        let default_signing_key = storage.get_settings_sync().signing_key;
+        #[cfg(test)]
+        let default_signing_key: Option<String> = None;
+
         let effective_signing_key: Option<String> = signing_key
             .and_then(|k| {
                 let t = k.trim().to_string();
@@ -1290,16 +1297,7 @@ impl EtsExporter {
                     Some(t)
                 }
             })
-            .or_else(|| {
-                #[cfg(not(test))]
-                {
-                    storage.get_settings_sync().signing_key
-                }
-                #[cfg(test)]
-                {
-                    None
-                }
-            })
+            .or(default_signing_key)
             .or_else(|| std::env::var("KONFIX_SIGNING_KEY").ok());
 
         // Build outer .knxproj ZIP
@@ -1486,6 +1484,7 @@ mod tests {
                     group_addresses: vec!["1/1/5".to_string()],
                     group_address_ids: vec![ga_id],
                     depends_on: None,
+                    dynamic_variants: vec![],
                 }],
                 parameters: vec![DeviceParameter {
                     id: "P-1".to_string(),
@@ -1635,6 +1634,7 @@ mod tests {
                     group_addresses: vec!["1/1/20".to_string()],
                     group_address_ids: vec![ga_id],
                     depends_on: None,
+                    dynamic_variants: vec![],
                 }],
                 parameters: vec![],
                 assign_rules: vec![],

@@ -765,8 +765,8 @@ pub fn are_dpts_compatible(dpt_a: &str, dpt_b: &str) -> bool {
         return true;
     }
 
-    let main_a = clean_a.split(|c| c == '.' || c == '-').next().unwrap_or(clean_a);
-    let main_b = clean_b.split(|c| c == '.' || c == '-').next().unwrap_or(clean_b);
+    let main_a = clean_a.split(['.', '-']).next().unwrap_or(clean_a);
+    let main_b = clean_b.split(['.', '-']).next().unwrap_or(clean_b);
 
     main_a == main_b
 }
@@ -780,7 +780,7 @@ mod tests {
         let meta = lookup_dpt("7.005").expect("Must find 7.005");
         assert_eq!(meta.name, "DPT_TimePeriodSec");
         assert_eq!(meta.unit, "s");
-        assert_eq!(meta.is_float, false);
+        assert!(!meta.is_float);
         assert_eq!(meta.step, Some(1.0));
         assert_eq!(meta.min, Some(0.0));
         assert_eq!(meta.max, Some(65535.0));
@@ -791,7 +791,7 @@ mod tests {
         let meta = lookup_dpt("9.001").expect("Must find 9.001");
         assert_eq!(meta.name, "DPT_Value_Temp");
         assert_eq!(meta.unit, "°C");
-        assert_eq!(meta.is_float, true);
+        assert!(meta.is_float);
     }
 
     #[test]

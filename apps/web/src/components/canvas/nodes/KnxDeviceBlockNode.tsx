@@ -246,7 +246,7 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
       if (
         pickerFilter === 'linked' &&
         (!ko.group_addresses || ko.group_addresses.length === 0) &&
-        (!ko.group_address_ids || ko.group_address_ids.length > 0)
+        (!ko.group_address_ids || ko.group_address_ids.length === 0)
       ) {
         return false
       }

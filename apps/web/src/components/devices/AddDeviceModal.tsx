@@ -92,17 +92,26 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
   const [onlineError, setOnlineError] = useState<string | null>(null)
   const [isImportingOnline, setIsImportingOnline] = useState<string | null>(null)
 
+  const onlineSearchSeqRef = useRef(0)
+  const productDetailSeqRef = useRef(0)
+  const wasOpenRef = useRef(false)
+
   const handleSearchOnline = async (queryText: string = knxprodSearch) => {
+    const reqSeq = ++onlineSearchSeqRef.current
     setIsLoadingOnline(true)
     setOnlineError(null)
     try {
       const res = await searchOnlineCatalog(queryText)
+      if (reqSeq !== onlineSearchSeqRef.current) return
       setOnlineProducts(res.devices || [])
     } catch (err: any) {
+      if (reqSeq !== onlineSearchSeqRef.current) return
       console.warn('Online catalog search error:', err)
       setOnlineError(err.message || 'Online-Katalog konnte nicht abgefragt werden.')
     } finally {
-      setIsLoadingOnline(false)
+      if (reqSeq === onlineSearchSeqRef.current) {
+        setIsLoadingOnline(false)
+      }
     }
   }
 
@@ -176,9 +185,9 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
     { channel_code: 'Kanal B', name: 'Kanal B Last', channel_type: 'SwitchOutput' },
   ])
 
-  // Load catalog products from backend on mount or open
+  // Load catalog products from backend only on false -> true open transition
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
       loadKnxprodCatalog()
       const nextAddr = getNextIndividualAddress(existingDevices)
       setDeviceAddress(nextAddr)
@@ -190,6 +199,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
         setSelectedTemplate(HARDWARE_CATALOG[0])
       }
     }
+    wasOpenRef.current = isOpen
   }, [isOpen, existingDevices, currentRoomId])
 
   const loadKnxprodCatalog = async () => {
@@ -237,16 +247,21 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
   }
 
   const handleSelectProduct = async (summary: CatalogProductSummary) => {
+    const reqSeq = ++productDetailSeqRef.current
     setSelectedSummary(summary)
     setDeviceName(summary.name)
     setIsLoadingProductDetail(true)
     try {
       const detail = await fetchCatalogProduct(summary.id)
+      if (reqSeq !== productDetailSeqRef.current) return
       setSelectedProduct(detail)
     } catch (err) {
+      if (reqSeq !== productDetailSeqRef.current) return
       console.warn('Konnte Produktdetails nicht laden:', err)
     } finally {
-      setIsLoadingProductDetail(false)
+      if (reqSeq === productDetailSeqRef.current) {
+        setIsLoadingProductDetail(false)
+      }
     }
   }
 
@@ -586,13 +601,12 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
                     }`}
                   >
                     <Database className="w-3.5 h-3.5" />
-                    <span>{t('catalog.localSaved')} ({knxprodProducts.length})</span>
+                    <span>{t('catalog.localSaved', { count: knxprodProducts.length })}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       setCatalogMode('online')
-                      handleSearchOnline(knxprodSearch)
                     }}
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all font-medium ${
                       catalogMode === 'online'

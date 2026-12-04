@@ -3,8 +3,9 @@
 [![Rust](https://img.shields.io/badge/Rust-1.75+-orange.svg?logo=rust)](https://www.rust-lang.org/)
 [![React](https://img.shields.io/badge/React-19.0-blue.svg?logo=react)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-blue.svg?logo=typescript)](https://www.typescriptlang.org/)
-[![Vite](https://img.shields.io/badge/Vite-6.0-purple.svg?logo=vite)](https://vitejs.dev/)
+[![Vite](https://img.shields.io/badge/Vite-8.3+-purple.svg?logo=vite)](https://vitejs.dev/)
 [![Tauri](https://img.shields.io/badge/Tauri-v2-blue?logo=tauri)](https://tauri.app/)
+[![Tests](https://img.shields.io/badge/Tests-91%20passed-brightgreen.svg)](crates/knx-core/tests/test_roundtrip.rs)
 [![Platform](https://img.shields.io/badge/Platform-Linux%20|%20Windows%20|%20macOS-lightgrey.svg)](https://github.com/Sduniii/KoNfiX/releases)
 [![KNX IP Secure](https://img.shields.io/badge/KNX-IP%20Secure%20(TCP)-green.svg)](https://www.knx.org/)
 [![KNX Data Secure](https://img.shields.io/badge/KNX-Data%20Secure%20(TP)-emerald.svg)](https://www.knx.org/)
@@ -51,7 +52,7 @@ A modern, cross-platform, open-source alternative to classical ETS (Engineering 
   - [KNX Datapoint Type (DPT) Registry & Input Validation](#knx-datapoint-type-dpt-registry--input-validation)
   - [KoNfiX KNX Sniffer & Transparent Proxy (knx_sniffer)](#konfix-knx-sniffer--transparent-proxy-knx_sniffer)
   - [Visual Wiring (Blueprint Approach for Hardware Devices)](#visual-wiring-blueprint-approach-for-hardware-devices)
-  - [Native .knxprod Catalog & Parameter Manager](#native-knxprod-catalog--parameter-manager)
+  - [Native .knxprod Catalog & Dynamic ETS Parameter/KO Engine](#native-knxprod-catalog--dynamic-ets-parameterko-engine)
   - [Autonomous NOAA Astro Engine & Weather Station](#autonomous-noaa-astro-engine--weather-station)
   - [Studio Lighting Console & DPT 18.001 Scenes](#studio-lighting-console--dpt-18001-scenes)
   - [Complete .knxproj Roundtrip Export (ETS 5 & ETS 6.2 Schema 23)](#complete-knxproj-roundtrip-export-ets-5--ets-62-schema-23)
@@ -97,10 +98,12 @@ The header features a clean, modern three-zone layout (Left: Branding, key metri
   * Displays target room badge (e.g. `📍 Distribution Cabinet`), device name, channel label, and group address.
   * **Interactive Jump Navigation:** Clicking the jump button instantly switches the room tab to the destination room and highlights the connected device!
 * **Intelligent Signal Flow Auto-Layout:**
-  * **Row Alignment (Swimlanes):** Connected partners (Inputs/Sensors left ➔ Function blocks center ➔ Actuators/Portals right) sit precisely on the same horizontal row.
+  * **Barycentric Row Alignment (Swimlanes):** Connected partners (Inputs/Sensors left ➔ Function blocks center ➔ Actuators/Portals right) align dynamically with connected terminal pins on the same horizontal axis.
   * **Crossing-Free Wires:** Connections run straight horizontally from left to right instead of diagonal wire tangles.
+  * **Persistent Layout Protection:** Custom and auto-calculated node positions are strictly preserved across live bus telegrams, parameter updates, and wire connections/deletions without snapping back to initial import coordinates.
+  * **Zero-Latency Wire Deletion (`/api/wiring/disconnect-batch`):** Optimistic 0ms single and multi-wire disconnection via corner-pin delete badges (`×`), keyboard shortcuts (`Delete` / `Backspace`), or the KO management modal.
   * **Organized Staging Area:** Unconnected devices or blocks are neatly stacked in a clean grid below the active signal chains.
-* **Room & Floor Navigation:** Floor navigation (Ground Floor, Upper Floor, Basement, Outdoor) with cleanly separated working areas.
+* **Room & Floor Navigation & Responsive Mobile UI:** Floor navigation (Ground Floor, Upper Floor, Basement, Outdoor) with cleanly separated working areas, responsive slide-over drawers, and a dedicated mobile bottom navigation bar (`MobileBottomNav`).
 
 ---
 
@@ -175,19 +178,22 @@ KoNfiX features a native, structured filesystem storage engine and operates comp
 By default, all project data is managed locally in the user's home directory under `~/.konfix/`:
 ```
 ~/.konfix/
-├── projects/              # Complete KNX project files (*.konfix)
-│   └── Residential.konfix
+├── projects/              # Complete KNX project files (*.konfix) & ETS asset bundles
+│   ├── Residential.konfix
+│   └── Residential.assets.zip
 ├── views/                 # Saved UI view states (*.view.json)
 │   └── Residential.view.json
 ├── catalog.db             # High-performance SQLite hardware catalog
-├── backups/               # Automated backups before schema changes
-└── settings.json          # Global path and auto-save configuration
+├── backups/               # Rate-limited & auto-pruned project backups (max 10 per project)
+└── settings.json          # Global path, online catalog URL & auto-save configuration
 ```
 
 ### Project Actions & Menu
-* **Quick Save (`Ctrl + S` / `Cmd + S`):**
-  * Dedicated button in the header or standard keyboard shortcut.
-  * Writes the current project status deterministically and atomically to `~/.konfix/projects/<ProjectName>.konfix`.
+* **Quick Save (`Ctrl + S` / `Cmd + S`) & Non-Blocking Auto-Save:**
+  * Dedicated button in the header, standard keyboard shortcut, or continuous background **Auto-Save** (`tokio::spawn`) on canvas and parameter modifications.
+  * Writes the current project status deterministically and atomically to `~/.konfix/projects/<ProjectName>.konfix` using high-speed compact JSON serialization.
+  * Automatically preserves raw ETS manufacturer catalog payloads and certificates in `<ProjectName>.assets.zip` for lossless `.knxproj` roundtrips and automatic dynamic KO enrichment on startup.
+  * **Smart Backup Rotation:** Creates rate-limited backup snapshots (at most once every 15 minutes per project) and automatically prunes older snapshots to retain the 10 most recent `.bak` files.
   * Displays the last saved timestamp in the header with animated success feedback.
 * **Open & Switch Projects (`OpenProjectModal`):**
   * Overview of all available `.konfix` projects with rich metadata (device count, group addresses, file size, modification date).
@@ -309,10 +315,15 @@ Instead of manually typing group addresses into abstract tables:
 2. Connect the pin *"Channel A - Switch"* to the output pin of a push button or canvas logic block.
 3. KoNfiX allocates a compliant group address in the background, links both communication objects, and visualizes the signal flow in real time.
 
-### Native .knxprod Catalog & Parameter Manager
-* **Drag & Drop Upload:** Import original manufacturer `.knxprod` files (MDT, Gira, Theben, ABB, Busch-Jaeger, etc.).
-* **Full XML Decoding:** Extracts communication objects, object sizes, DPTs, and access flags (C/R/W/T/U).
-* **Dynamic Parameter Conditions:** Evaluates conditional visibility rules (`when_values` / `depends_on`), presenting only relevant settings.
+### Native .knxprod Catalog & Dynamic ETS Parameter/KO Engine
+* **Drag & Drop Upload & Online Cloud Catalog (`db.konfix.sduni.de`):**
+  * Import original manufacturer `.knxprod` files (MDT, Gira, Theben, ABB, Busch-Jaeger, etc.) via drag & drop, or browse and 1-click import devices directly from the online hardware catalog repository (`https://db.konfix.sduni.de`, `catalog_yaml.rs`).
+* **Full Bilingual XML Decoding (DE/EN):**
+  * Simultaneously extracts German (`de-DE`) and English (`en-US`) translation tables from manufacturer XML files (`M-xxxx_A-xxxx.xml`) for all parameters, enum dropdown options, and communication objects.
+* **Hierarchical ETS `<Dynamic>` State Machine (`knxprod.rs`):**
+  * Evaluates arbitrarily nested `<choose>` / `<when>` conditions (`test="1"`, `<9`, `!=0`, space-separated value lists) for conditional parameter visibility (`ParameterConditionBranch`), dynamic channels (`Channel`), and parameter pages (`ParameterBlock`).
+  * **Automatic `<Assign>` Synchronization (`ParameterAssignRule`):** Automatically updates dependent target parameters when a master parameter changes, mirroring exact ETS parameter behavior.
+  * **Dynamic Communication Object Resolution (`ComObjectDynamicVariant` / `resolve_device_dynamic_kos`):** Dynamically switches a communication object's `function_text`, `object_text`, `dpt`, `object_size`, and active visibility based on the currently selected parameter configuration (e.g., an MDT Glass Push Button II Smart seamlessly switching KO `#0` between *Shutter Up/Down*, *Dimming*, *Setpoint Shift* `DPT 9.002`, and *HVAC Operating Mode*).
 * **SQLite Catalog Engine (`catalog.db`):** Pre-seeded with thousands of commercial devices for instant offline parameter lookup.
 
 ### Autonomous NOAA Astro Engine & Weather Station
@@ -326,13 +337,13 @@ Instead of manually typing group addresses into abstract tables:
 * **KNX DPT 18.001 Compliant:** Store and recall scene numbers 1 through 64.
 
 ### Complete .knxproj Roundtrip Export (ETS 5 & ETS 6.2 Schema 23)
-* **100% ETS Interoperability:**
-  * Exports the complete project (building hierarchy, rooms, topology, areas, lines, devices, communication objects, parameters, and group addresses) into a standard `.knxproj` archive.
-  * Complies strictly with the official **KNX Association XML Schema 23** specification (ETS 6.2).
-* **Catalog Preservation (`M-xxxx`):**
-  * Retains original manufacturer catalog payloads (`Hardware.xml`, `Catalog.xml`, `AppProgram.xml`, icons, and baggages) intact.
+* **100% ETS Interoperability & Cryptographic `ets.SigningKey` Signatures:**
+  * Exports the complete project (building hierarchy, rooms, topology, areas, lines, devices, communication objects, parameters, and group addresses) into a standard `.knxproj` archive complying strictly with **KNX Association XML Schema 23** (ETS 6.2).
+  * Computes SHA-256 XML digests across `0.xml`, `project.xml`, `Catalog.xml`, `Hardware.xml`, `M-xxxx_A-...`, and `UserFiles`, and generates an authentic **`RSA-SHA256` digital signature (`P-xxxx.signature`)** using the official `ets.SigningKey` so exported archives import into ETS 6.2 without integrity warnings.
+* **Catalog & Metadata Preservation (`M-xxxx` & `.assets.zip`):**
+  * Retains original manufacturer catalog payloads (`Hardware.xml`, `Catalog.xml`, `AppProgram.xml`, icons, and baggages) as well as `ets_project_id`, `ets_guid`, and bus monitor traces (`ets_traces`) intact.
 * **Optional ETS6 PBKDF2 Encryption:**
-  * Selectable export format: Unencrypted (direct 1-click import into any ETS 5 or 6) or password-protected according to official ETS6 encryption (PBKDF2-HMAC-SHA256, 65,536 iterations, AES-256).
+  * Selectable export format: Unencrypted (direct 1-click import into any ETS 5 or 6) or password-protected according to official ETS6 encryption (PBKDF2-HMAC-SHA256, 65,536 iterations, AES-256 ZIP encryption).
 * **KNX Data Secure Certificates:**
   * Automatically embeds FDSK device certificates and security tool keys into `project.xml` (`<DeviceCertificates>`).
 
@@ -489,11 +500,11 @@ The Vite development server at `http://localhost:5173` reflects all frontend mod
 
 ### Running Automated Test Suites
 
-**Backend Unit & Integration Tests (80 Tests):**
+**Backend Unit & Integration Tests (91 Tests: 88 Unit + 3 Roundtrip Integration Tests):**
 ```bash
 cargo test --workspace
 ```
-*Validates PBKDF2 key derivation, filesystem persistence (~/.konfix), Auto-GA routing, collision protection, NOAA solar mathematics, 8192-byte filter table bitmasks, line scanning, KNX Data Secure TP encryption, differential dirty-state detection, LoadedImage memory patch verification, KNX DPT formatting, telegram recorder ring buffer, TP bus load modeling, project diff & selective merge, and signal propagation.*
+*Validates PBKDF2 key derivation, full ETS 6.2 `.knxproj` import/export roundtrips with RSA-SHA256 signature verification, filesystem persistence (~/.konfix), backup rate-limiting & pruning, Auto-GA routing, collision protection, hierarchical ETS `<Dynamic>` parameter & KO resolution, NOAA solar mathematics, 8192-byte filter table bitmasks, line scanning, KNX Data Secure TP encryption, differential dirty-state detection, LoadedImage memory patch verification, KNX DPT formatting, telegram recorder ring buffer, TP bus load modeling, project diff & selective merge, and signal propagation.*
 
 **Frontend Typecheck & Production Build:**
 ```bash
@@ -508,24 +519,25 @@ bun run build
 ```
 .
 ├── ~/.konfix/                  # User data directory (projects, views, catalogs)
-│   ├── projects/               # Saved *.konfix project files
+│   ├── projects/               # Saved *.konfix project files & *.assets.zip bundles
 │   ├── views/                  # UI view states (*.view.json)
 │   ├── catalog.db              # SQLite hardware catalog
-│   ├── backups/                # Automatic project backups
-│   └── settings.json           # Path and storage settings
+│   ├── backups/                # Rate-limited & auto-pruned project backups (max 10)
+│   └── settings.json           # Path, online catalog URL & storage settings
 ├── crates/
 │   └── knx-core/               # Rust Core Backend & KNX Daemon
 │       ├── src/
 │       │   ├── bin/
 │       │   │   └── knx_sniffer.rs  # Standalone KNXnet/IP Sniffer & ETS6 Proxy
-│       │   ├── model.rs        # Core data structures (Project, Devices, Topology, Blocks, Pins)
-│       │   ├── storage.rs      # Filesystem manager (~/.konfix), persistence engine
+│       │   ├── model.rs        # Core data structures (Project, Devices, Dynamic KOs, Topology, Blocks)
+│       │   ├── storage.rs      # Filesystem manager (~/.konfix), .assets.zip & backup pruning engine
 │       │   ├── topology.rs     # Topology manager, 8192-byte filter table engine & coupler health
 │       │   ├── auto_ga.rs      # Multi-schema auto-GA routing (Floor/Trade/Function)
 │       │   ├── diagnostics.rs  # ETS diagnostics, line scan, collisions & address flasher
 │       │   ├── programming.rs  # Differential job manager & smart flashing
 │       │   ├── data_secure.rs  # KNX Data Secure on TP (FDSK, Tool Key, AES-128-CCM)
-│       │   ├── knxprod.rs      # Native .knxprod ZIP/XML parser & SQLite catalog
+│       │   ├── knxprod.rs      # Native .knxprod XML parser, <Dynamic> engine & SQLite catalog
+│       │   ├── catalog_yaml.rs # High-performance YAML catalog parser & online catalog sync
 │       │   ├── dpt.rs          # Central KNX Datapoint Type (DPT) definitions & formatters
 │       │   ├── recorder.rs     # Telegram ring buffer, TP bus load calculator & ETS XML/CSV export
 │       │   ├── project_compare.rs # Hierarchical project compare & selective revision merge
@@ -535,9 +547,11 @@ bun run build
 │       │   ├── knxnet_ip.rs    # cEMI management & telegram protocol stack
 │       │   ├── keyring.rs      # .knxkeys XML decryption
 │       │   ├── ets_import.rs   # ETS6 .knxproj decryptor (PBKDF2) & XML parser
-│       │   ├── ets_export.rs   # 100% Schema 23 .knxproj export & CSV/XML exporters
+│       │   ├── ets_export.rs   # 100% Schema 23 .knxproj export, RSA-SHA256 signer & CSV/XML exporters
 │       │   ├── server.rs       # Axum REST API, WebSocket (/ws/bus) & static file server
 │       │   └── main.rs         # Daemon entry point & auto-connect
+│       ├── tests/
+│       │   └── test_roundtrip.rs # Full ETS 6.2 .knxproj import/export roundtrip integration tests
 │       └── Cargo.toml
 ├── apps/
 │   └── web/                    # React 19 Frontend

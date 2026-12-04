@@ -244,7 +244,11 @@ impl DeviceBusClient {
                 }
             }
 
-            if got_ack || (expected_resp_apci.is_some() && response_payload.is_some()) {
+            let success = match expected_resp_apci {
+                Some(_) => response_payload.is_some(),
+                None => got_ack,
+            };
+            if success {
                 self.send_seq = (self.send_seq + 1) % 16;
                 return Ok(response_payload);
             }
@@ -336,13 +340,13 @@ impl DeviceBusClient {
         self.write_property(obj_idx, 5, 1, 1, &[0x02, 0, 0, 0, 0, 0, 0, 0, 0]).await
     }
 
-    /// Writes memory block via connected A_Memory_Write and verifies by device's A_Memory_Response
+    /// Writes memory block via connected A_Memory_Write (clamped to max 63 bytes per APDU)
     pub async fn write_memory_verified(&mut self, address: u16, data: &[u8]) -> Result<(), String> {
-        let count = (data.len() as u8).clamp(1, 64) & 0x3F;
+        let count = (data.len().min(63) as u8).max(1);
         let apci = 0x0280 | (count as u16);
-        let mut payload = Vec::with_capacity(2 + data.len());
+        let mut payload = Vec::with_capacity(2 + count as usize);
         payload.extend_from_slice(&address.to_be_bytes());
-        payload.extend_from_slice(data);
+        payload.extend_from_slice(&data[..count as usize]);
 
         // Im KNX-Standard wird A_Memory_Write auf Transportebene per T_ACK quittiert.
         // Es gibt keine A_Memory_Response (0x0240) auf Schreibbefehle.
@@ -352,9 +356,9 @@ impl DeviceBusClient {
         }
     }
 
-    /// Reads memory block via connected A_Memory_Read (APCI 0x0200)
+    /// Reads memory block via connected A_Memory_Read (APCI 0x0200, max 63 bytes per APDU)
     pub async fn read_memory(&mut self, address: u16, count: u8) -> Result<Vec<u8>, String> {
-        let count_clamped = count.clamp(1, 64) & 0x3F;
+        let count_clamped = count.clamp(1, 63);
         let apci = 0x0200 | (count_clamped as u16);
         let payload = address.to_be_bytes();
 
@@ -366,7 +370,7 @@ impl DeviceBusClient {
                     Ok(resp_data)
                 }
             }
-            Ok(None) => Ok(vec![]),
+            Ok(None) => Err(format!("Keine Speicherantwort von {} für 0x{:04X}", self.address_str, address)),
             Err(e) => Err(format!("Fehler beim Lesen von 0x{:04X} aus {}: {}", address, self.address_str, e)),
         }
     }
@@ -681,12 +685,9 @@ pub fn extract_loaded_image_segment(loaded_image_b64: &str, target_obj: u8) -> O
     None
 }
 
-/// Extracts the raw parameter slice (e.g. 514 bytes for System B) from a LoadedImage
-pub fn extract_loaded_image_param_slice(loaded_image_b64: &str) -> Option<(usize, usize, Vec<u8>)> {
-    let decompressed = decompress_loaded_image(loaded_image_b64).ok()?;
-    let mut seg4_data_start = None;
-    let mut seg4_data_len = None;
-
+/// Locates Segment 4 (System B parameters) inside a decompressed ETS LoadedImage:
+/// `[0x04, 0x00, ..., 0x03]` (13-byte header with LE u32 length at bytes 8..12)
+pub fn find_segment4_bounds(decompressed: &[u8]) -> Option<(usize, usize)> {
     for i in 0..decompressed.len().saturating_sub(13) {
         if decompressed[i] == 0x04 && decompressed[i + 1] == 0x00 && decompressed[i + 12] == 0x03 {
             let len = u32::from_le_bytes([
@@ -695,18 +696,18 @@ pub fn extract_loaded_image_param_slice(loaded_image_b64: &str) -> Option<(usize
                 decompressed[i + 10],
                 decompressed[i + 11],
             ]) as usize;
-            seg4_data_start = Some(i + 13);
-            seg4_data_len = Some(len);
-            break;
+            return Some((i + 13, len));
         }
     }
+    None
+}
 
-    if let (Some(start), Some(len)) = (seg4_data_start, seg4_data_len) {
-        let end = (start + len).min(decompressed.len());
-        Some((start, len, decompressed[start..end].to_vec()))
-    } else {
-        None
-    }
+/// Extracts the raw parameter slice (e.g. 514 bytes for System B) from a LoadedImage
+pub fn extract_loaded_image_param_slice(loaded_image_b64: &str) -> Option<(usize, usize, Vec<u8>)> {
+    let decompressed = decompress_loaded_image(loaded_image_b64).ok()?;
+    let (start, len) = find_segment4_bounds(&decompressed)?;
+    let end = (start + len).min(decompressed.len());
+    Some((start, len, decompressed[start..end].to_vec()))
 }
 
 /// Generates target parameter buffer (514 bytes) from baseline and current parameter definitions
@@ -799,29 +800,8 @@ pub fn patch_device_loaded_image(
 ) -> Result<String, String> {
     let mut decompressed = decompress_loaded_image(loaded_image_b64)?;
 
-    // Locate parameter segment (Segment 4 by default for System B parameters, or segment starting with 0x04)
-    // Segment header in ETS LoadedImage: [seg_id, 0x00, ..., 13 bytes total]
-    let mut seg4_data_start = None;
-    let mut seg4_data_len = None;
-
-    for i in 0..decompressed.len().saturating_sub(13) {
-        if decompressed[i] == 0x04 && decompressed[i + 1] == 0x00 && decompressed[i + 12] == 0x03 {
-            let len = u32::from_le_bytes([
-                decompressed[i + 8],
-                decompressed[i + 9],
-                decompressed[i + 10],
-                decompressed[i + 11],
-            ]) as usize;
-            seg4_data_start = Some(i + 13);
-            seg4_data_len = Some(len);
-            break;
-        }
-    }
-
-    let (data_start, data_len) = match (seg4_data_start, seg4_data_len) {
-        (Some(s), Some(l)) => (s, l),
-        _ => (0, decompressed.len()),
-    };
+    let (data_start, data_len) = find_segment4_bounds(&decompressed)
+        .unwrap_or((0, decompressed.len()));
 
     let total_len = decompressed.len();
     let slice_end = data_start + data_len.min(total_len.saturating_sub(data_start));
@@ -844,26 +824,8 @@ pub fn patch_loaded_image_with_slice(
     new_slice: &[u8],
 ) -> Result<String, String> {
     let mut decompressed = decompress_loaded_image(loaded_img_b64)?;
-    let mut seg4_data_start = None;
-    let mut seg4_data_len = None;
-    for i in (0..decompressed.len().saturating_sub(12)).step_by(1) {
-        if decompressed[i] == 0x04 && decompressed[i + 1] == 0x05 {
-            let len = u32::from_be_bytes([
-                decompressed[i + 8],
-                decompressed[i + 9],
-                decompressed[i + 10],
-                decompressed[i + 11],
-            ]) as usize;
-            seg4_data_start = Some(i + 13);
-            seg4_data_len = Some(len);
-            break;
-        }
-    }
-
-    let (data_start, data_len) = match (seg4_data_start, seg4_data_len) {
-        (Some(s), Some(l)) => (s, l),
-        _ => (0, decompressed.len()),
-    };
+    let (data_start, data_len) = find_segment4_bounds(&decompressed)
+        .ok_or_else(|| "Segment 4 im LoadedImage nicht gefunden".to_string())?;
 
     let total_len = decompressed.len();
     let slice_end = data_start + data_len.min(total_len.saturating_sub(data_start));
@@ -1376,14 +1338,28 @@ impl ProgrammingJobManager {
                 param_base_addr = parse_property_ptr(&resp, 0x16A2);
             }
 
-            // 1. Read GAT (Group Address Table)
+            // 1. Read GAT (Group Address Table) in safe chunks (<= 32 bytes)
             let mut live_gas: Vec<String> = Vec::new();
             let mut raw_gat_bytes: Vec<u8> = Vec::new();
             if let Ok(header) = client.read_memory(gat_base_addr, 2).await {
                 if header.len() >= 2 {
                     let ga_count = u16::from_be_bytes([header[0], header[1]]) as usize;
-                    let to_read = (ga_count * 2).min(128); // read up to 64 GAs
-                    if let Ok(ga_data) = client.read_memory(gat_base_addr + 2, to_read as u8).await {
+                    let total_to_read = (ga_count * 2).min(128); // read up to 64 GAs
+                    let mut ga_data = Vec::with_capacity(total_to_read);
+                    let mut offset = 0usize;
+                    while offset < total_to_read {
+                        let chunk = (total_to_read - offset).min(32);
+                        match client.read_memory(gat_base_addr.saturating_add(2 + offset as u16), chunk as u8).await {
+                            Ok(part) if !part.is_empty() => {
+                                let take = part.len().min(chunk);
+                                ga_data.extend_from_slice(&part[..take]);
+                                offset += take;
+                                if take < chunk { break; }
+                            }
+                            _ => break,
+                        }
+                    }
+                    if !ga_data.is_empty() {
                         raw_gat_bytes.extend_from_slice(&header);
                         raw_gat_bytes.extend_from_slice(&ga_data);
                         for chunk in ga_data.chunks(2) {
@@ -1396,14 +1372,28 @@ impl ProgrammingJobManager {
                 }
             }
 
-            // 2. Read AT (Association Table)
+            // 2. Read AT (Association Table) in safe chunks (<= 32 bytes)
             let mut raw_at_bytes: Vec<u8> = Vec::new();
             let mut live_associations: HashMap<u32, Vec<String>> = HashMap::new();
             if let Ok(at_header) = client.read_memory(at_base_addr, 2).await {
                 if at_header.len() >= 2 {
                     let at_count = u16::from_be_bytes([at_header[0], at_header[1]]) as usize;
-                    let to_read = (at_count * 4).min(256);
-                    if let Ok(at_data) = client.read_memory(at_base_addr + 2, to_read as u8).await {
+                    let total_to_read = (at_count * 4).min(256);
+                    let mut at_data = Vec::with_capacity(total_to_read);
+                    let mut offset = 0usize;
+                    while offset < total_to_read {
+                        let chunk = (total_to_read - offset).min(32);
+                        match client.read_memory(at_base_addr.saturating_add(2 + offset as u16), chunk as u8).await {
+                            Ok(part) if !part.is_empty() => {
+                                let take = part.len().min(chunk);
+                                at_data.extend_from_slice(&part[..take]);
+                                offset += take;
+                                if take < chunk { break; }
+                            }
+                            _ => break,
+                        }
+                    }
+                    if !at_data.is_empty() {
                         raw_at_bytes.extend_from_slice(&at_header);
                         raw_at_bytes.extend_from_slice(&at_data);
                         for chunk in at_data.chunks(4) {
@@ -1434,7 +1424,7 @@ impl ProgrammingJobManager {
             let mut max_offset = 0usize;
             for p in &dev_params {
                 if let Some(off) = p.offset {
-                    let end = off as usize + (p.size_in_bit.unwrap_or(16) as usize + 7) / 8;
+                    let end = off as usize + (p.size_in_bit.unwrap_or(16) as usize).div_ceil(8);
                     if end > max_offset { max_offset = end; }
                 }
             }
@@ -1524,7 +1514,11 @@ impl ProgrammingJobManager {
             // Simulated fallback: compare current parameters against snapshot (or default)
             let (param_diffs, ko_diffs) = {
                 let p_lock = self.project.read().await;
-                let dev = p_lock.devices.iter().find(|d| d.id == device_id).unwrap();
+                let dev = p_lock
+                    .devices
+                    .iter()
+                    .find(|d| d.id == device_id)
+                    .ok_or_else(|| "Gerät nicht mehr im Projekt vorhanden".to_string())?;
 
                 let p_diffs: Vec<LiveParamValue> = dev.parameters.iter().map(|p| {
                     let live_val = if let Some(snap) = &dev.last_flashed_state {
@@ -1925,7 +1919,7 @@ impl ProgrammingJobManager {
                     };
 
                     let bitmap_to_flash = filter_bytes.unwrap_or_else(|| vec![0xFFu8; 8192]);
-                    let total_chunks = (bitmap_to_flash.len() + 63) / 64; // 128 Chunks à 64 Bytes
+                    let total_chunks = bitmap_to_flash.len().div_ceil(64); // 128 Chunks à 64 Bytes
                     info!("Schreibe {} Bytes ({} Chunks) Filtertabelle in Linienkoppler {}", bitmap_to_flash.len(), total_chunks, dev_addr);
 
                     for (chunk_idx, chunk) in bitmap_to_flash.chunks(64).enumerate() {
@@ -3041,7 +3035,7 @@ mod tests {
     #[test]
     fn test_parse_system_b_pid7_base_addr_and_differential_selection() {
         // Test PID 7 32-bit address parsing
-        let resp_32bit = vec![0x04, 0x07, 0x10, 0x01, 0x00, 0x00, 0x16, 0xA2];
+        let resp_32bit = [0x04, 0x07, 0x10, 0x01, 0x00, 0x00, 0x16, 0xA2];
         let addr_32 = if resp_32bit.len() >= 8 {
             u16::from_be_bytes([resp_32bit[6], resp_32bit[7]])
         } else {
@@ -3050,7 +3044,7 @@ mod tests {
         assert_eq!(addr_32, 0x16A2);
 
         // Test PID 7 16-bit address parsing
-        let resp_16bit = vec![0x04, 0x07, 0x10, 0x01, 0x16, 0x00];
+        let resp_16bit = [0x04, 0x07, 0x10, 0x01, 0x16, 0x00];
         let addr_16 = if resp_16bit.len() >= 6 {
             u16::from_be_bytes([resp_16bit[4], resp_16bit[5]])
         } else {
@@ -3105,6 +3099,7 @@ mod tests {
                 group_address_ids: vec![],
                 group_addresses: vec!["2/0/0".to_string()],
                 depends_on: None,
+                dynamic_variants: vec![],
             },
             CommunicationObject {
                 id: Uuid::new_v4().to_string(),
@@ -3120,6 +3115,7 @@ mod tests {
                 group_address_ids: vec![],
                 group_addresses: vec!["2/0/1".to_string()],
                 depends_on: None,
+                dynamic_variants: vec![],
             },
             CommunicationObject {
                 id: Uuid::new_v4().to_string(),
@@ -3135,6 +3131,7 @@ mod tests {
                 group_address_ids: vec![],
                 group_addresses: vec!["2/0/5".to_string()],
                 depends_on: None,
+                dynamic_variants: vec![],
             },
         ];
 
@@ -3375,6 +3372,40 @@ mod tests {
             assert_eq!(seq, (i % 16) as u8);
             seq = (seq + 1) % 16;
         }
+    }
+
+    #[test]
+    fn test_patch_loaded_image_with_slice_roundtrip_and_missing_segment() {
+        use base64::prelude::*;
+        use flate2::{write::DeflateEncoder, Compression};
+        use std::io::Write;
+
+        // Build a synthetic LoadedImage containing Segment 4 ([0x04, 0x00, ..., len=4 LE, 0x03])
+        let mut raw = vec![0xAAu8; 4]; // prefix bytes before Segment 4
+        let mut seg4_hdr = [0u8; 13];
+        seg4_hdr[0] = 0x04;
+        seg4_hdr[1] = 0x00;
+        seg4_hdr[8..12].copy_from_slice(&4u32.to_le_bytes());
+        seg4_hdr[12] = 0x03;
+        raw.extend_from_slice(&seg4_hdr);
+        raw.extend_from_slice(&[0x11, 0x22, 0x33, 0x44]);
+
+        let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
+        enc.write_all(&raw).unwrap();
+        let compressed = enc.finish().unwrap();
+        let b64 = BASE64_STANDARD.encode(&compressed);
+
+        let patched = patch_loaded_image_with_slice(&b64, &[0xDE, 0xAD, 0xBE, 0xEF]).unwrap();
+        let (start, len, slice) = extract_loaded_image_param_slice(&patched).unwrap();
+        assert_eq!(start, 4 + 13);
+        assert_eq!(len, 4);
+        assert_eq!(slice, vec![0xDE, 0xAD, 0xBE, 0xEF]);
+
+        // Image without Segment 4 must return Err rather than corrupting offset 0
+        let mut enc2 = DeflateEncoder::new(Vec::new(), Compression::default());
+        enc2.write_all(&[0x01, 0x02, 0x03, 0x04]).unwrap();
+        let b64_no_seg4 = BASE64_STANDARD.encode(enc2.finish().unwrap());
+        assert!(patch_loaded_image_with_slice(&b64_no_seg4, &[0xFF]).is_err());
     }
 }
 

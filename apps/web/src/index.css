@@ -2,6 +2,7 @@
 @import "@xyflow/react/dist/style.css";
 
 :root {
+  color-scheme: dark;
   --background: #0f172a;
   --foreground: #f8fafc;
   --card: #1e293b;
@@ -14,6 +15,7 @@
 }
 
 html, body, #root {
+  color-scheme: dark;
   margin: 0;
   padding: 0;
   width: 100vw;
@@ -23,6 +25,18 @@ html, body, #root {
   color: #f8fafc;
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   user-select: none;
+}
+
+/* Global Select & Option dark styling */
+select {
+  color-scheme: dark;
+  background-color: #0f172a;
+  color: #f1f5f9;
+}
+
+select option {
+  background-color: #0f172a;
+  color: #f1f5f9;
 }
 
 /* Custom react-flow adjustments */

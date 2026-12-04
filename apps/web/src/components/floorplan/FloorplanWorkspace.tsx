@@ -32,6 +32,7 @@ import {
   Building,
 } from 'lucide-react'
 import { useTranslation } from '../../i18n/I18nContext'
+import { useBusTelegrams } from '../../services/useBusMonitor'
 
 interface FloorplanWorkspaceProps {
   project: Project
@@ -43,10 +44,12 @@ interface FloorplanWorkspaceProps {
 export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
   project,
   onUpdateProject,
-  telegrams = [],
+  telegrams,
   onSendTelegram,
 }) => {
   const { t } = useTranslation()
+  const storeTelegrams = useBusTelegrams()
+  const activeTelegrams = telegrams ?? storeTelegrams
 
   // 1. Etagen-Auswahl
   const floors = project.floors || []
@@ -439,7 +442,7 @@ export const FloorplanWorkspace: React.FC<FloorplanWorkspaceProps> = ({
                 setIsWidgetModalOpen(true)
               }}
               onTriggerGa={handleTriggerGa}
-              latestTelegrams={telegrams}
+              latestTelegrams={activeTelegrams}
             />
           </div>
         )}

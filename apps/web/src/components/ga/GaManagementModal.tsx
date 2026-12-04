@@ -180,7 +180,7 @@ export const GaManagementModal: React.FC<GaManagementModalProps> = ({
               <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
                 <span>{t('ga.title')}</span>
                 <span className="text-[11px] font-mono font-medium px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
-                  {project?.group_addresses.length ?? 0} {t('sidebar.autoGaGas')}
+                  {t('sidebar.autoGaGas', { count: project?.group_addresses.length ?? 0 })}
                 </span>
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
