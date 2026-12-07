@@ -28,7 +28,7 @@ import {
   downloadBusExport,
   importBusTelegrams,
 } from '../../services/api'
-import { lookupDpt } from '../../utils/dptRegistry'
+import { lookupDpt, normalizeDpt } from '../../utils/dptRegistry'
 import { useTranslation } from '../../i18n/I18nContext'
 import { useBusTelegrams } from '../../services/useBusMonitor'
 
@@ -827,13 +827,16 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
                       </td>
                       <td className="py-1 px-3 text-slate-300 whitespace-nowrap">
                         {(() => {
-                          const meta = lookupDpt(tg.dpt)
+                          const rawDpt = tg.dpt?.trim() || ''
+                          const isSpecialDpt = !rawDpt || rawDpt === 'var' || rawDpt === 'Mgmt'
+                          const displayDpt = isSpecialDpt ? rawDpt || '–' : normalizeDpt(rawDpt)
+                          const meta = isSpecialDpt ? undefined : lookupDpt(displayDpt)
                           return (
                             <span
                               className="font-mono text-[11px] text-sky-400 hover:text-sky-300 cursor-help"
-                              title={meta ? `${meta.name}: ${meta.descriptionDe} (${meta.format}${meta.unit ? `, ${meta.unit}` : ''})` : `DPT ${tg.dpt}`}
+                              title={meta ? `${meta.name}: ${meta.descriptionDe} (${meta.format}${meta.unit ? `, ${meta.unit}` : ''})` : `DPT ${displayDpt}`}
                             >
-                              {meta ? meta.dpt : tg.dpt}
+                              {displayDpt}
                             </span>
                           )
                         })()}

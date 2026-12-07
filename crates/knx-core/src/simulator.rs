@@ -30,7 +30,90 @@ impl Simulator {
         }
     }
 
-    pub async fn emit_telegram(&self, telegram: KnxTelegram) {
+    fn is_usable_dpt(raw: &str) -> bool {
+        let t = raw.trim();
+        !t.is_empty()
+            && !t.eq_ignore_ascii_case("var")
+            && !t.eq_ignore_ascii_case("none")
+            && !t.eq_ignore_ascii_case("mgmt")
+    }
+
+    async fn resolve_ga_dpt(
+        &self,
+        destination: &str,
+        value_raw: &[u8],
+        heuristic_dpt: &str,
+    ) -> Option<String> {
+        if heuristic_dpt.eq_ignore_ascii_case("Mgmt") || !destination.contains('/') {
+            return None;
+        }
+
+        let is_multi_byte_heuristic = value_raw.len() > 1
+            || (!heuristic_dpt.is_empty()
+                && !heuristic_dpt.starts_with("1.")
+                && !heuristic_dpt.eq_ignore_ascii_case("Mgmt"));
+
+        let proj = self.project.read().await;
+        let ga_opt = proj
+            .group_addresses
+            .iter()
+            .find(|g| g.address == destination);
+
+        // Step A: Look up configured DPT on the target GroupAddress
+        if let Some(ga) = ga_opt {
+            if Self::is_usable_dpt(&ga.dpt) {
+                let norm_ga = crate::dpt::normalize_dpt(&ga.dpt);
+                // Guard against ETS-import fallback ("1.001") overwriting multi-byte / 1-byte (>=2 data_len) frames
+                if !(norm_ga == "1.001" && is_multi_byte_heuristic) {
+                    return Some(norm_ga);
+                }
+            }
+        }
+
+        // Step B: Fall back to linked CommunicationObjects across project devices
+        for dev in &proj.devices {
+            for ko in &dev.communication_objects {
+                let matches_ga = ko.group_addresses.iter().any(|a| a == destination)
+                    || ga_opt.is_some_and(|ga| ko.group_address_ids.contains(&ga.id));
+                if matches_ga && Self::is_usable_dpt(&ko.dpt) {
+                    let norm_ko = crate::dpt::normalize_dpt(&ko.dpt);
+                    if is_multi_byte_heuristic && norm_ko.starts_with("1.") {
+                        continue;
+                    }
+                    return Some(norm_ko);
+                }
+            }
+        }
+
+        // Step C: No usable GA/KO DPT configured
+        None
+    }
+
+    pub async fn emit_telegram(&self, mut telegram: KnxTelegram) {
+        if telegram.value_raw.is_empty() {
+            if telegram.telegram_type.starts_with("Read") {
+                if let Some(resolved) = self
+                    .resolve_ga_dpt(&telegram.destination, &[], &telegram.dpt)
+                    .await
+                {
+                    telegram.dpt = resolved;
+                }
+            }
+        } else if let Some(resolved_dpt) = self
+            .resolve_ga_dpt(&telegram.destination, &telegram.value_raw, &telegram.dpt)
+            .await
+        {
+            let (norm_dpt, formatted) =
+                crate::dpt::format_dpt_value(&resolved_dpt, &telegram.value_raw);
+            telegram.dpt = norm_dpt;
+            telegram.value_formatted = formatted;
+        } else if telegram.dpt != "var" && Self::is_usable_dpt(&telegram.dpt) {
+            let (norm_dpt, formatted) =
+                crate::dpt::format_dpt_value(&telegram.dpt, &telegram.value_raw);
+            telegram.dpt = norm_dpt;
+            telegram.value_formatted = formatted;
+        }
+
         {
             let mut history = self.telegram_history.write().await;
             if history.len() >= 200 {
@@ -1012,6 +1095,209 @@ mod tests {
         // Second tick with unchanged state must NOT flood the bus
         let second = sim.tick_automation().await;
         assert!(second.is_empty(), "Repeated unchanged tick must not emit duplicate telegrams");
+    }
+
+    fn make_test_ga(address: &str, dpt: &str) -> GroupAddress {
+        let parts: Vec<u8> = address.split('/').filter_map(|p| p.parse().ok()).collect();
+        GroupAddress {
+            id: Uuid::new_v4(),
+            address: address.to_string(),
+            main: parts.first().copied().unwrap_or(0),
+            middle: parts.get(1).copied().unwrap_or(0),
+            sub: parts.get(2).copied().unwrap_or(0),
+            name: format!("GA {}", address),
+            dpt: dpt.to_string(),
+            ..Default::default()
+        }
+    }
+
+    fn make_live_tg(dest: &str, heuristic_dpt: &str, raw: Vec<u8>, fmt: &str, tg_type: &str) -> KnxTelegram {
+        KnxTelegram {
+            id: Uuid::new_v4(),
+            timestamp: "12:00:00.000".to_string(),
+            source: "1.1.1".to_string(),
+            destination: dest.to_string(),
+            dpt: heuristic_dpt.to_string(),
+            value_raw: raw,
+            value_formatted: fmt.to_string(),
+            telegram_type: tg_type.to_string(),
+            priority: Some("Normal".to_string()),
+            is_repeat: Some(false),
+        }
+    }
+
+    #[tokio::test]
+    async fn test_emit_telegram_enriches_1_2_and_multibyte_gas_and_broadcasts() {
+        let ga_19_id = Uuid::new_v4();
+        let ga_rescued_id = Uuid::new_v4();
+
+        let ko_rescued = CommunicationObject {
+            id: "O-10".to_string(),
+            number: 10,
+            name: "Wind".to_string(),
+            object_text: "Wind".to_string(),
+            object_text_en: None,
+            function_text: "Wind".to_string(),
+            function_text_en: None,
+            dpt: "DPST-9-5".to_string(),
+            object_size: "2 Bytes".to_string(),
+            flags: ComObjectFlags {
+                communication: true,
+                read: false,
+                write: false,
+                transmit: true,
+                update: false,
+            },
+            group_address_ids: vec![ga_rescued_id],
+            group_addresses: vec![],
+            depends_on: None,
+            dynamic_variants: vec![],
+        };
+
+        let ko_mode = CommunicationObject {
+            id: "O-11".to_string(),
+            number: 11,
+            name: "HVAC Mode".to_string(),
+            object_text: "HVAC Mode".to_string(),
+            object_text_en: None,
+            function_text: "Betriebsart".to_string(),
+            function_text_en: None,
+            dpt: "20.102".to_string(),
+            object_size: "1 Byte".to_string(),
+            flags: ComObjectFlags {
+                communication: true,
+                read: false,
+                write: false,
+                transmit: true,
+                update: false,
+            },
+            group_address_ids: vec![],
+            group_addresses: vec!["3/0/2".to_string()],
+            depends_on: None,
+            dynamic_variants: vec![],
+        };
+
+        let dev = KnxDevice {
+            id: Uuid::new_v4(),
+            individual_address: "1.1.20".to_string(),
+            manufacturer: "MDT".to_string(),
+            model: "Test".to_string(),
+            name: "Test Device".to_string(),
+            communication_objects: vec![ko_rescued, ko_mode],
+            ..Default::default()
+        };
+
+        let mut ga_rescued = make_test_ga("0/0/5", "1.001"); // ETS fallback 1.001 on 2-byte GA!
+        ga_rescued.id = ga_rescued_id;
+
+        let mut ga_19 = make_test_ga("0/0/14", "19.001");
+        ga_19.id = ga_19_id;
+
+        let project = Arc::new(RwLock::new(Project {
+            id: Uuid::new_v4(),
+            name: "Enrichment Test".to_string(),
+            devices: vec![dev],
+            group_addresses: vec![
+                make_test_ga("1/0/1", "5.004"),
+                make_test_ga("1/0/2", "17.001"),
+                make_test_ga("1/0/3", "20.102"),
+                make_test_ga("1/0/4", "2.001"),
+                make_test_ga("1/0/5", "3.007"),
+                make_test_ga("1/0/6", "1.001"), // ETS fallback with NO KO override
+                make_test_ga("2/0/1", "7.001"),
+                make_test_ga("0/0/9", "9.004"),
+                ga_rescued,
+                make_test_ga("0/0/10", "10.001"),
+                make_test_ga("0/0/11", "11.001"),
+                make_test_ga("0/0/12", "16.000"),
+                make_test_ga("0/0/13", "16.001"),
+                ga_19,
+                make_test_ga("4/0/50", "251.600"),
+                make_test_ga("3/0/1", ""), // empty GA DPT, no KO
+                make_test_ga("3/0/2", "var"), // var GA DPT, rescued by ko_mode (20.102)
+            ],
+            ..Default::default()
+        }));
+
+        let sim = Simulator::new(project);
+        let mut rx = sim.tx_telegram.subscribe();
+
+        // 1-byte GAs (heuristic "5.001")
+        sim.emit_telegram(make_live_tg("1/0/1", "5.001", vec![200], "78 %", "Write (LIVE)")).await;
+        sim.emit_telegram(make_live_tg("1/0/2", "5.001", vec![4], "2 %", "Write (LIVE)")).await;
+        sim.emit_telegram(make_live_tg("1/0/3", "5.001", vec![1], "0 %", "Write (LIVE)")).await;
+        sim.emit_telegram(make_live_tg("3/0/2", "5.001", vec![2], "1 %", "Write (LIVE)")).await;
+
+        // 1-byte GA with spurious ETS "1.001" fallback & no KO must NOT overwrite "5.001"
+        sim.emit_telegram(make_live_tg("1/0/6", "5.001", vec![128], "50 %", "Write (LIVE)")).await;
+
+        // 6-bit APCI GAs (2.001 & 3.007)
+        sim.emit_telegram(make_live_tg("1/0/4", "1.001", vec![0x02], "AUS (0)", "Write (LIVE)")).await;
+        sim.emit_telegram(make_live_tg("1/0/5", "1.001", vec![0x09], "EIN (1)", "Write (LIVE)")).await;
+
+        // 2-byte GAs (7.001, 9.004 Lux, 9.005 m/s rescued from GA "1.001" via KO, unconfigured 9.001 0x7FFF)
+        sim.emit_telegram(make_live_tg("2/0/1", "9.001", 420u16.to_be_bytes().to_vec(), "4.2 °C", "Write (LIVE)")).await;
+        let lux_raw = crate::knxnet_ip::encode_knx_float2(12500.0).to_vec();
+        sim.emit_telegram(make_live_tg("0/0/9", "9.001", lux_raw, "12500.0 °C", "Write (LIVE)")).await;
+        let wind_raw = crate::knxnet_ip::encode_knx_float2(8.4).to_vec();
+        sim.emit_telegram(make_live_tg("0/0/5", "9.001", wind_raw, "8.4 °C", "Write (LIVE)")).await;
+        sim.emit_telegram(make_live_tg("9/9/9", "9.001", vec![0x7F, 0xFF], "NaN °C", "Write (LIVE)")).await;
+
+        // >=3-byte GAs (10.001, 11.001, 16.000, 16.001, 19.001, 251.600, unconfigured "var")
+        sim.emit_telegram(make_live_tg("0/0/10", "var", vec![0x2E, 0x1E, 0x05], "2E 1E 05", "Write (LIVE)")).await;
+        sim.emit_telegram(make_live_tg("0/0/11", "var", vec![0x07, 0x0C, 0x1A], "07 0C 1A", "Write (LIVE)")).await;
+        sim.emit_telegram(make_live_tg("0/0/12", "var", b"Hallo\0\0\0\0\0\0\0\0\0".to_vec(), "48 61", "Write (LIVE)")).await;
+        sim.emit_telegram(make_live_tg("0/0/13", "var", vec![0x4B, 0xFC, 0x68, 0x6C, 0x65, 0x00], "4B FC", "Write (LIVE)")).await;
+        sim.emit_telegram(make_live_tg("0/0/14", "var", vec![0x7E, 0x0C, 0x07, 0x30, 0x0C, 0x1B, 0x40, 0x00], "7E 0C 07 30 0C 1B 40 00", "Write (LIVE)")).await;
+        sim.emit_telegram(make_live_tg("4/0/50", "var", vec![255, 0, 128, 255, 0, 0x0F], "FF 00", "Write (LIVE)")).await;
+        sim.emit_telegram(make_live_tg("3/0/1", "var", vec![0xDE, 0xAD, 0xBE, 0xEF], "DE AD BE EF", "Write (LIVE)")).await;
+
+        // Read request & Mgmt & pre-formatted simulated telegram
+        sim.emit_telegram(make_live_tg("0/0/9", "1.001", vec![], "Read Request", "Read (LIVE)")).await;
+        sim.emit_telegram(make_live_tg("1.1.10", "Mgmt", vec![0x07, 0xB0], "System B (TP, BIM M112) (07B0h)", "Descriptor-Resp (LIVE)")).await;
+        sim.emit_telegram(make_live_tg("0/0/14", "19.001", vec![], "Custom Sim Text", "Write (SIM)")).await;
+
+        let history = sim.telegram_history.read().await;
+        assert_eq!(history.len(), 21);
+
+        let expected: Vec<(&str, &str)> = vec![
+            ("5.004", "200 %"),
+            ("17.001", "Szene 5"),
+            ("20.102", "Komfort"),
+            ("20.102", "Standby"),
+            ("5.001", "50 %"),
+            ("2.001", "Vorrang: AUS (0)"),
+            ("3.007", "Heller (Schritt 1)"),
+            ("7.001", "420 Impulse"),
+            ("9.004", "12492.8 Lux"), // KNX F16 quantization near 12500
+            ("9.005", "8.4 m/s"),
+            ("9.001", "Ungültig"),
+            ("10.001", "Mo 14:30:05"),
+            ("11.001", "07.12.2026"),
+            ("16.000", "Hallo"),
+            ("16.001", "Kühle"),
+            ("19.001", "Mo 07.12.2026 16:12:27"),
+            ("251.600", "RGBW(100 %, 0 %, 50 %, 100 %)"),
+            ("var", "DE AD BE EF"),
+            ("9.004", "Read Request"),
+            ("Mgmt", "System B (TP, BIM M112) (07B0h)"),
+            ("19.001", "Custom Sim Text"),
+        ];
+
+        for (idx, (exp_dpt, exp_fmt)) in expected.iter().enumerate() {
+            let tg_hist = &history[idx];
+            let tg_rx = rx.try_recv().expect("broadcast telegram");
+            assert_eq!(tg_hist.id, tg_rx.id);
+            assert_eq!(tg_hist.dpt, *exp_dpt, "idx {} dpt mismatch", idx);
+            assert_eq!(tg_rx.dpt, *exp_dpt, "idx {} rx dpt mismatch", idx);
+            if idx == 8 {
+                // 12500 in F16 ends with " Lux"
+                assert!(tg_hist.value_formatted.ends_with(" Lux"), "got {}", tg_hist.value_formatted);
+            } else {
+                assert_eq!(tg_hist.value_formatted, *exp_fmt, "idx {} fmt mismatch", idx);
+                assert_eq!(tg_rx.value_formatted, *exp_fmt, "idx {} rx fmt mismatch", idx);
+            }
+        }
     }
 }
 

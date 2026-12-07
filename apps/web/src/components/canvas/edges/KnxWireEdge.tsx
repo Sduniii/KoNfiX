@@ -8,6 +8,7 @@ import {
 import { X } from 'lucide-react'
 import { useTranslation } from '../../../i18n'
 import { useGaTelegrams } from '../../../services/useBusMonitor'
+import { normalizeDpt } from '../../../utils/dptRegistry'
 
 export type WireFocusState = 'normal' | 'incoming' | 'outgoing' | 'dimmed'
 
@@ -67,10 +68,26 @@ const getWireColor = (
   if (focusState === 'incoming') return '#38bdf8' // Fokus Eingang der selektierten Node
   if (!dpt) return '#0284c7'
   const clean = dpt.replace(/^DPT\s+/i, '').trim()
-  if (clean.startsWith('1.')) return '#10b981' // Bool / Schalten: Smaragdgrün
-  if (clean.startsWith('3.') || clean.startsWith('5.')) return '#f59e0b' // Dimmen / Position: Bernstein
-  if (clean.startsWith('9.')) return '#ec4899' // Float / Temperatur / Lux: Rose
-  if (clean.startsWith('17.') || clean.startsWith('18.')) return '#a855f7' // Szene: Violett
+  const norm = /^DPST-|^DPT-/i.test(clean) ? normalizeDpt(clean) : clean
+  if (norm.startsWith('1.') || norm.startsWith('2.')) return '#10b981' // Bool / Schalten / Zwangsführung: Smaragdgrün
+  if (norm.startsWith('3.') || norm.startsWith('5.')) return '#f59e0b' // Dimmen / Position: Bernstein
+  if (norm.startsWith('9.')) return '#ec4899' // Float / Temperatur / Lux: Rose
+  if (norm.startsWith('17.') || norm.startsWith('18.') || norm.startsWith('26.')) return '#a855f7' // Szene: Violett
+  if (norm.startsWith('10.') || norm.startsWith('11.') || norm.startsWith('19.')) return '#06b6d4' // Uhrzeit / Datum: Cyan
+  if (norm.startsWith('16.') || norm.startsWith('24.') || norm.startsWith('28.')) return '#14b8a6' // Text: Türkis
+  if (
+    norm.startsWith('232.') ||
+    norm.startsWith('242.') ||
+    norm.startsWith('251.') ||
+    norm.startsWith('252.') ||
+    norm.startsWith('253.') ||
+    norm.startsWith('254.')
+  ) {
+    return '#d946ef' // Farbe (RGB / xyY / RGBW): Fuchsia
+  }
+  if (norm.startsWith('20.') || norm.startsWith('21.') || norm.startsWith('22.') || norm.startsWith('23.')) {
+    return '#6366f1' // Status / Betriebsart / Bitfeld: Indigo
+  }
   return '#0284c7'
 }
 

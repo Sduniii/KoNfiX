@@ -1102,12 +1102,14 @@ pub fn parse_tunnelling_request(buf: &[u8]) -> Option<(u8, u8, KnxTelegram)> {
             _ => if is_req { "Write" } else { "Response" },
         };
         if data_len <= 1 {
-            // 1-bit boolean inside lowest bit of apci_low
-            let bit_val = (apci_low & 0x01) == 1;
+            // 1-bit boolean inside lowest bit of apci_low; preserve 6-bit APCI payload for 2.xxx / 3.xxx / 23.xxx
+            let val6 = apci_low & 0x3F;
+            let bit_val = (val6 & 0x01) == 1;
+            let raw = if data_len == 0 { vec![] } else { vec![val6] };
             (
                 tg_name,
                 "1.001",
-                vec![if bit_val { 1 } else { 0 }],
+                raw,
                 if bit_val { "EIN (1)".to_string() } else { "AUS (0)".to_string() },
             )
         } else {
@@ -2294,6 +2296,53 @@ mod tests {
         l_data_ind_resp[20] = 0x41;
         let (_, _, tg_resp) = parse_tunnelling_request(&l_data_ind_resp).expect("L_Data.ind response");
         assert_eq!(tg_resp.telegram_type, "Response");
+    }
+
+    #[test]
+    fn test_parse_tunnelling_request_preserves_6bit_apci_payload() {
+        // 1. Standard 1-bit ON (0x81) & OFF (0x80) keep 1.001 heuristic + value_raw [0x01]/[0x00]
+        let frame_on = [
+            0x06, 0x10, 0x04, 0x20, 0x00, 0x15,
+            0x04, 0x01, 0x00, 0x00,
+            0x29, 0x00, 0xBC, 0xE0,
+            0x11, 0x01, 0x09, 0x01,
+            0x01, 0x00, 0x81,
+        ];
+        let (_, _, tg_on) = parse_tunnelling_request(&frame_on).expect("1-bit ON");
+        assert_eq!(tg_on.dpt, "1.001");
+        assert_eq!(tg_on.value_formatted, "EIN (1)");
+        assert_eq!(tg_on.value_raw, vec![0x01]);
+
+        let mut frame_off = frame_on;
+        frame_off[20] = 0x80;
+        let (_, _, tg_off) = parse_tunnelling_request(&frame_off).expect("1-bit OFF");
+        assert_eq!(tg_off.dpt, "1.001");
+        assert_eq!(tg_off.value_formatted, "AUS (0)");
+        assert_eq!(tg_off.value_raw, vec![0x00]);
+
+        // 2. 4-bit dimming 3.007 (0x89 -> Increase step 1 -> val6 = 0x09)
+        let mut frame_dim = frame_on;
+        frame_dim[20] = 0x89;
+        let (_, _, tg_dim) = parse_tunnelling_request(&frame_dim).expect("4-bit dimming");
+        assert_eq!(tg_dim.dpt, "1.001");
+        assert_eq!(tg_dim.value_formatted, "EIN (1)");
+        assert_eq!(tg_dim.value_raw, vec![0x09]);
+
+        // 3. 2-bit priority control 2.001 (0x82 -> Priority OFF -> val6 = 0x02)
+        let mut frame_ctrl = frame_on;
+        frame_ctrl[20] = 0x82;
+        let (_, _, tg_ctrl) = parse_tunnelling_request(&frame_ctrl).expect("2-bit priority");
+        assert_eq!(tg_ctrl.dpt, "1.001");
+        assert_eq!(tg_ctrl.value_formatted, "AUS (0)");
+        assert_eq!(tg_ctrl.value_raw, vec![0x02]);
+
+        // 4. GroupValue_Read (0x0000) keeps empty value_raw
+        let mut frame_read = frame_on;
+        frame_read[20] = 0x00;
+        let (_, _, tg_read) = parse_tunnelling_request(&frame_read).expect("GroupValue_Read");
+        assert_eq!(tg_read.telegram_type, "Read");
+        assert_eq!(tg_read.value_formatted, "Read Request");
+        assert!(tg_read.value_raw.is_empty());
     }
 
     #[tokio::test]
