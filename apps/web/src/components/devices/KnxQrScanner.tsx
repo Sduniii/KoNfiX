@@ -3,10 +3,8 @@ import {
   Camera,
   X,
   Upload,
-  RefreshCw,
   AlertCircle,
   CheckCircle2,
-  Maximize2,
   FlipHorizontal,
 } from 'lucide-react'
 import {

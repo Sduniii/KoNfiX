@@ -37,7 +37,6 @@ export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
 }) => {
   const { t } = useTranslation()
   const [activeTab, setActiveTab] = useState<'storage' | 'mcp'>('storage')
-  const [settings, setSettings] = useState<StorageSettings | null>(null)
   const [dataDir, setDataDir] = useState('')
   const [migrate, setMigrate] = useState(true)
   const [signingKey, setSigningKey] = useState('')
@@ -54,7 +53,6 @@ export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
     setError(null)
     try {
       const s = await fetchStorageSettings()
-      setSettings(s)
       setDataDir(s.data_dir)
       setSigningKey(s.signing_key || '')
       setOnlineCatalogUrl(s.online_catalog_url || 'https://db.konfix.sduni.de')
@@ -93,7 +91,6 @@ export const StorageSettingsModal: React.FC<StorageSettingsModalProps> = ({
         keyToSend,
         onlineCatalogUrl.trim() || 'https://db.konfix.sduni.de'
       )
-      setSettings(updated)
       setDataDir(updated.data_dir)
       setSigningKey(updated.signing_key || '')
       setOnlineCatalogUrl(updated.online_catalog_url || 'https://db.konfix.sduni.de')

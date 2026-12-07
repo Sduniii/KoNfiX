@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import {
   Play,
   Square,
-  Search,
   RotateCcw,
   CheckCircle2,
   AlertCircle,
@@ -16,12 +15,10 @@ import {
   Sparkles,
   ArrowRight,
   Info,
-  Layers,
   Clock,
   ShieldCheck,
   Eye,
   AlertTriangle,
-  Zap,
   Hash,
 } from 'lucide-react'
 import {
@@ -31,7 +28,6 @@ import {
   LineScanProgress,
   DeviceProgModeInfo,
   DeviceDetailedInfo,
-  AddressScanStatus,
   AddressCollisionInfo,
 } from '../../types/knx'
 import {
@@ -45,8 +41,10 @@ import {
   fetchAddressCollisions,
   locateDevice,
   programAddressBySerial,
+  getGatewayStatus,
 } from '../../services/api'
 import { useTranslation } from '../../i18n/I18nContext'
+import { useDialog } from '../ui/dialogContext'
 
 interface DiagnosticsWorkspaceProps {
   project: Project | null
@@ -62,6 +60,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
   onSwitchToCanvas,
 }) => {
   const { t } = useTranslation()
+  const dialog = useDialog()
   const [line, setLine] = useState<string>(() => {
     if (initialAddress) {
       const parts = initialAddress.split('.')
@@ -112,13 +111,51 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
   const [isLocating, setIsLocating] = useState<boolean>(false)
   const [locateStatus, setLocateStatus] = useState<string | null>(null)
 
+  const [gatewayIa, setGatewayIa] = useState<string | null>(null)
+
+  const topologyLineOptions = useMemo(() => {
+    const items: Array<{ address: string; label: string }> = []
+    const seen = new Set<string>()
+    for (const area of project?.topology?.areas ?? []) {
+      for (const l of area.lines ?? []) {
+        if (!seen.has(l.address)) {
+          seen.add(l.address)
+          items.push({ address: l.address, label: l.name ? `${l.address} (${l.name})` : l.address })
+        }
+      }
+    }
+    if (items.length === 0) {
+      return [
+        { address: '1.1', label: t('diagnostics.line11Option') },
+        { address: '1.0', label: t('diagnostics.line10Option') },
+        { address: '1.2', label: t('diagnostics.line12Option') },
+        { address: '1.3', label: t('diagnostics.line13Option') },
+      ]
+    }
+    if (!seen.has(line)) {
+      items.unshift({ address: line, label: line })
+    }
+    return items
+  }, [project?.topology, line, t])
+
+  const effectiveGatewayIa = useMemo(() => {
+    if (gatewayIa) return gatewayIa
+    const scannedGw = scanResults.find((r) => r.status === 'Gateway')
+    if (scannedGw?.address) return scannedGw.address
+    return null
+  }, [gatewayIa, scanResults])
+
   // Fetch initial results and poll progress when running
   const refreshResults = useCallback(async () => {
     try {
-      const [resList, prog] = await Promise.all([
+      const [resList, prog, gwStatus] = await Promise.all([
         getDiagnosticsResults().catch(() => []),
         getDiagnosticsProgress().catch(() => null),
+        getGatewayStatus().catch(() => null),
       ])
+      if (gwStatus?.individual_address) {
+        setGatewayIa(gwStatus.individual_address)
+      }
       if (Array.isArray(resList)) {
         setScanResults(resList)
       }
@@ -212,7 +249,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
           })
         }
       })
-      .catch((_) => {
+      .catch(() => {
         if (cancelled) return
         setDeviceDetail(null)
         setLoadingDetail(false)
@@ -228,7 +265,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
       await startLineScan(line, scanStart, scanEnd)
       refreshResults()
     } catch (err: any) {
-      alert(t('diagnostics.errStartScan', { message: err.message }))
+      dialog.toast(t('diagnostics.errStartScan', { message: err.message }), 'error')
     }
   }
 
@@ -238,7 +275,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
       await stopLineScan()
       refreshResults()
     } catch (err: any) {
-      alert(t('diagnostics.errStopScan', { message: err.message }))
+      dialog.toast(t('diagnostics.errStopScan', { message: err.message }), 'error')
     }
   }
 
@@ -252,7 +289,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
         setSelectedAddress(devs[0].address)
       }
     } catch (err: any) {
-      alert(t('diagnostics.errProgModeSearch', { message: err.message }))
+      dialog.toast(t('diagnostics.errProgModeSearch', { message: err.message }), 'error')
     } finally {
       setIsScanningProgMode(false)
     }
@@ -375,16 +412,6 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
     return scanResults.filter((r) => r && r.status === 'Occupied' && (r.rtt_ms != null || r.last_seen?.includes('Online'))).length
   }, [scanResults])
 
-  const occupiedCount = useMemo(() => {
-    if (!Array.isArray(scanResults)) return 0
-    return scanResults.filter((r) => r && (r.status === 'Occupied' || r.status === 'Gateway')).length
-  }, [scanResults])
-
-  const freeCount = useMemo(() => {
-    if (!Array.isArray(scanResults)) return 0
-    return scanResults.filter((r) => r && r.status === 'Free').length
-  }, [scanResults])
-
   // Map scanResults by address string for quick lookup
   const resultsMap = useMemo(() => {
     const map = new Map<string, ScannedAddressInfo>()
@@ -436,10 +463,11 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
               onChange={(e) => setLine(e.target.value)}
               className="bg-transparent text-slate-200 font-mono font-bold focus:outline-none cursor-pointer"
             >
-              <option value="1.1" className="bg-slate-900 text-slate-200">{t('diagnostics.line11Option')}</option>
-              <option value="1.0" className="bg-slate-900 text-slate-200">{t('diagnostics.line10Option')}</option>
-              <option value="1.2" className="bg-slate-900 text-slate-200">{t('diagnostics.line12Option')}</option>
-              <option value="1.3" className="bg-slate-900 text-slate-200">{t('diagnostics.line13Option')}</option>
+              {topologyLineOptions.map((opt) => (
+                <option key={opt.address} value={opt.address} className="bg-slate-900 text-slate-200">
+                  {opt.label}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -630,7 +658,16 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="w-3 h-3 rounded bg-slate-900 border border-slate-800" />
-                <span className="text-slate-400">{t('diagnostics.freeLegend', { count: Math.max(0, 255 - projectDevicesOnLine.length - (line === '1.1' ? 1 : 0)) })}</span>
+                <span className="text-slate-400">
+                  {t('diagnostics.freeLegend', {
+                    count: Math.max(
+                      0,
+                      255 -
+                        projectDevicesOnLine.length -
+                        (effectiveGatewayIa && effectiveGatewayIa.startsWith(`${line}.`) ? 1 : 0)
+                    ),
+                  })}
+                </span>
               </div>
               {progress?.current_address && (
                 <div className="flex items-center gap-1.5">
@@ -653,7 +690,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                 const isSelected = selectedAddress === addrStr
                 const isScanningThis = progress?.current_address === addrStr
                 const isProg = (progModeDevices || []).some((d) => d && d.address === addrStr)
-                const isGw = info?.status === 'Gateway' || addrStr === '1.1.252'
+                const isGw = info?.status === 'Gateway' || (effectiveGatewayIa !== null && addrStr === effectiveGatewayIa)
                 const isOnline = info?.status === 'Occupied' && (info?.rtt_ms != null || info?.last_seen?.includes('Online'))
                 const isProj = Boolean(projDev) || (info?.status === 'Occupied' && !isOnline)
 
@@ -722,7 +759,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
               </span>
               <span
                 className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                  selectedInfo?.status === 'Gateway' || selectedAddress === '1.1.252'
+                  selectedInfo?.status === 'Gateway' || (effectiveGatewayIa !== null && selectedAddress === effectiveGatewayIa)
                     ? 'bg-sky-500/20 text-sky-400 border border-sky-500/30'
                     : deviceDetail?.reachable || (selectedInfo?.status === 'Occupied' && (selectedInfo?.rtt_ms != null || selectedInfo?.last_seen?.includes('Online')))
                     ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
@@ -731,7 +768,7 @@ export const DiagnosticsWorkspace: React.FC<DiagnosticsWorkspaceProps> = ({
                     : 'bg-slate-800 text-slate-400 border border-slate-700'
                 }`}
               >
-                {selectedInfo?.status === 'Gateway' || selectedAddress === '1.1.252'
+                {selectedInfo?.status === 'Gateway' || (effectiveGatewayIa !== null && selectedAddress === effectiveGatewayIa)
                   ? t('diagnostics.statusIpGateway')
                   : deviceDetail?.reachable || (selectedInfo?.status === 'Occupied' && (selectedInfo?.rtt_ms != null || selectedInfo?.last_seen?.includes('Online')))
                   ? t('diagnostics.statusOnlineOnBus')

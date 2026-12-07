@@ -407,6 +407,8 @@ pub struct GroupAddress {
     pub origin_pin_name: Option<String>,
     #[serde(default)]
     pub is_custom: bool,
+    #[serde(default)]
+    pub unfiltered: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ets_ga_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

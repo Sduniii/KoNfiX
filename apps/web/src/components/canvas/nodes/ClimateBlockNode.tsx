@@ -3,6 +3,7 @@ import { Handle, Position } from '@xyflow/react'
 import { Thermometer, Flame, Plus, Minus, Trash2 } from 'lucide-react'
 import { FunctionBlock, GroupAddress } from '../../../types/knx'
 import { useTranslation } from '../../../i18n'
+import { useLiveBlockState } from '../../../services/liveBusStore'
 
 interface ClimateBlockNodeProps {
   data: {
@@ -17,9 +18,10 @@ interface ClimateBlockNodeProps {
 export const ClimateBlockNodeComponent: React.FC<ClimateBlockNodeProps> = ({ data }) => {
   const { t } = useTranslation()
   const { block, groupAddresses, onAction, onDelete } = data
-  const targetTemp = block.state?.target_temp ?? 21.0
-  const actTemp = block.state?.act_temp ?? 20.8
-  const valvePwm = block.state?.valve_pwm ?? 45
+  const liveState = useLiveBlockState(block.id, block.state)
+  const targetTemp = liveState.target_temp ?? 21.0
+  const actTemp = liveState.current_temp ?? liveState.act_temp ?? 20.8
+  const valvePwm = liveState.valve_pwm ?? 45
 
   const getGa = (pinId: string) => {
     return groupAddresses.find(

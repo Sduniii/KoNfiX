@@ -8,17 +8,15 @@ import {
   ChevronUp,
   ChevronDown,
   X,
-  Play,
   Terminal,
-  Layers,
-  Cpu,
   ShieldCheck,
   Ban,
   Trash2,
 } from 'lucide-react'
-import { ProgrammingJob, ProgrammingJobStatus } from '../../types/programming'
+import { ProgrammingJob } from '../../types/programming'
 import { fetchProgrammingJobs, cancelProgrammingJob, createProgrammingJob } from '../../services/api'
 import { useTranslation } from '../../i18n'
+import { useDialog } from '../ui/dialogContext'
 
 export const getJobStatusStr = (status: any): string => {
   if (typeof status === 'string') return status
@@ -36,6 +34,7 @@ export const ProgrammingJobDrawer: React.FC<ProgrammingJobDrawerProps> = ({
   onJobsUpdated,
 }) => {
   const { t } = useTranslation()
+  const dialog = useDialog()
   const [jobs, setJobs] = useState<ProgrammingJob[]>([])
   const [isOpen, setIsOpen] = useState<boolean>(false)
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null)
@@ -100,7 +99,7 @@ export const ProgrammingJobDrawer: React.FC<ProgrammingJobDrawerProps> = ({
       setJobs(list)
       if (onJobsUpdated) onJobsUpdated()
     } catch (err: any) {
-      alert(err.message || t('programming.errCancelJob'))
+      dialog.toast(err.message || t('programming.errCancelJob'), 'error')
     }
   }
 
@@ -112,7 +111,7 @@ export const ProgrammingJobDrawer: React.FC<ProgrammingJobDrawerProps> = ({
       setSelectedJobId(newJob.id)
       if (onJobsUpdated) onJobsUpdated()
     } catch (err: any) {
-      alert(err.message || t('programming.errRetryJob'))
+      dialog.toast(err.message || t('programming.errRetryJob'), 'error')
     }
   }
 
@@ -129,7 +128,7 @@ export const ProgrammingJobDrawer: React.FC<ProgrammingJobDrawerProps> = ({
       setSelectedJobId(newJob.id)
       if (onJobsUpdated) onJobsUpdated()
     } catch (err: any) {
-      alert(err.message || t('programming.errStartFlashJob'))
+      dialog.toast(err.message || t('programming.errStartFlashJob'), 'error')
     }
   }
 

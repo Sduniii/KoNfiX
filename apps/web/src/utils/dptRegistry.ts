@@ -52,6 +52,18 @@ export const STANDARD_DPTS: Record<string, DptInfo> = {
     step: 1,
     groupDe: '1-Bit Binär',
   },
+  '1.005': {
+    dpt: '1.005',
+    name: 'DPT_Alarm',
+    descriptionDe: 'Alarm (Kein Alarm / Alarm)',
+    unit: '',
+    format: 'B1',
+    isFloat: false,
+    min: 0,
+    max: 1,
+    step: 1,
+    groupDe: '1-Bit Sicherheit',
+  },
   '1.008': {
     dpt: '1.008',
     name: 'DPT_UpDown',
@@ -111,6 +123,18 @@ export const STANDARD_DPTS: Record<string, DptInfo> = {
     max: 1,
     step: 1,
     groupDe: '1-Bit Sensorik',
+  },
+  '1.019': {
+    dpt: '1.019',
+    name: 'DPT_Window_Door',
+    descriptionDe: 'Fenster- / Türkontakt (Geschlossen / Offen)',
+    unit: '',
+    format: 'B1',
+    isFloat: false,
+    min: 0,
+    max: 1,
+    step: 1,
+    groupDe: '1-Bit Sicherheit',
   },
 
   // --- DPT 2: 2-Bit (B2) ---
@@ -337,6 +361,18 @@ export const STANDARD_DPTS: Record<string, DptInfo> = {
     max: 65535,
     step: 1,
     groupDe: '2-Byte Helligkeit',
+  },
+  '7.600': {
+    dpt: '7.600',
+    name: 'DPT_Absolute_Colour_Temperature',
+    descriptionDe: 'Farbtemperatur in Kelvin (0 .. 65.535 K)',
+    unit: 'K',
+    format: 'U16',
+    isFloat: false,
+    min: 0,
+    max: 65535,
+    step: 1,
+    groupDe: '2-Byte Beleuchtung',
   },
 
   // --- DPT 8: 2-Octet Signed (V16) ---
@@ -587,9 +623,9 @@ export const STANDARD_DPTS: Record<string, DptInfo> = {
   '17.001': {
     dpt: '17.001',
     name: 'DPT_SceneNumber',
-    descriptionDe: 'Szenennummer (1 .. 64)',
+    descriptionDe: 'Szenennummer (1 .. 64, Buswert 0 .. 63)',
     unit: '',
-    format: 'U8',
+    format: 'U8 (0..63 -> Szene 1..64)',
     isFloat: false,
     min: 1,
     max: 64,
@@ -601,9 +637,9 @@ export const STANDARD_DPTS: Record<string, DptInfo> = {
   '18.001': {
     dpt: '18.001',
     name: 'DPT_SceneControl',
-    descriptionDe: 'Szenensteuerung (Aufrufen / Speichern 1 .. 64)',
+    descriptionDe: 'Szenensteuerung (Aufrufen / Lernen 1 .. 64)',
     unit: '',
-    format: 'U8',
+    format: 'U8 (Bit 7: Lernen, Bits 0..5: 0..63 -> Szene 1..64)',
     isFloat: false,
     min: 1,
     max: 64,
@@ -638,46 +674,54 @@ export const STANDARD_DPTS: Record<string, DptInfo> = {
 }
 
 /**
- * Normalizes any DPT string: e.g. "DPST-7-5" -> "7.005", "DPT-9" -> "9.001", "7" -> "7.001"
+ * Normalizes any DPT string or ETS IDREFS list:
+ * e.g. "DPST-7-5" -> "7.005", "DPST-1-5 DPST-1-6" -> "1.005", "DPT-9" -> "9.001", "7" -> "7.001"
  */
 export function normalizeDpt(raw: string): string {
   if (!raw) return '1.001'
-  let clean = raw.trim()
+  const clean = raw.trim()
+  if (!clean) return '1.001'
 
-  // Match DPST-X-Y or DPT-X
-  if (clean.includes('DPST-') || clean.includes('DPT-')) {
-    const parts = clean.split('-')
-    if (parts.length >= 3) {
-      const main = parseInt(parts[1], 10)
-      const sub = parseInt(parts[2], 10)
-      if (!isNaN(main) && !isNaN(sub)) {
-        return `${main}.${sub.toString().padStart(3, '0')}`
-      }
-    } else if (parts.length === 2) {
-      const main = parseInt(parts[1], 10)
-      if (!isNaN(main)) {
-        return `${main}.001`
-      }
-    }
+  // ETS XML DatapointType attributes may contain whitespace-separated IDREFS
+  const tokens = clean.split(/\s+/).filter(Boolean)
+  const firstToken = tokens[0] || ''
+
+  // Match DPST-X-Y or DPT-X on the first token
+  const dpstMatch = firstToken.match(/^DPST-(\d+)-(\d+)$/i)
+  if (dpstMatch) {
+    const main = parseInt(dpstMatch[1], 10)
+    const sub = parseInt(dpstMatch[2], 10)
+    return `${main}.${sub.toString().padStart(3, '0')}`
   }
 
-  // If already "7.005"
-  if (clean.includes('.')) {
-    const parts = clean.split('.')
-    const main = parseInt(parts[0], 10)
-    const sub = parseInt(parts[1], 10)
-    if (!isNaN(main) && !isNaN(sub)) {
-      return `${main}.${sub.toString().padStart(3, '0')}`
-    }
+  const dptSubMatch = firstToken.match(/^DPT-(\d+)\.(\d+)$/i)
+  if (dptSubMatch) {
+    const main = parseInt(dptSubMatch[1], 10)
+    const sub = parseInt(dptSubMatch[2], 10)
+    return `${main}.${sub.toString().padStart(3, '0')}`
+  }
+
+  const dptMatch = firstToken.match(/^DPT-(\d+)$/i)
+  if (dptMatch) {
+    const main = parseInt(dptMatch[1], 10)
+    return `${main}.001`
+  }
+
+  // If already "7.005" or "7.5"
+  const dotMatch = firstToken.match(/^(\d+)\.(\d+)$/)
+  if (dotMatch) {
+    const main = parseInt(dotMatch[1], 10)
+    const sub = parseInt(dotMatch[2], 10)
+    return `${main}.${sub.toString().padStart(3, '0')}`
   }
 
   // If just a number like "7"
-  const num = parseInt(clean, 10)
-  if (!isNaN(num)) {
+  if (/^\d+$/.test(firstToken)) {
+    const num = parseInt(firstToken, 10)
     return `${num}.001`
   }
 
-  return clean
+  return firstToken
 }
 
 /**
@@ -698,17 +742,30 @@ export function lookupDpt(dpt: string): DptInfo | undefined {
 /**
  * Format a DPT value cleanly for UI display
  */
-export function formatDptDisplay(dpt: string, value: any): string {
+export function formatDptDisplay(dpt: string, value: any, locale: 'de' | 'en' = 'de'): string {
+  if (value === undefined || value === null) {
+    return '–'
+  }
   const meta = lookupDpt(dpt)
   if (!meta) {
-    return value !== undefined && value !== null ? String(value) : '–'
+    return String(value)
   }
 
   if (meta.dpt.startsWith('1.')) {
     const boolVal = typeof value === 'boolean' ? value : String(value) === '1' || String(value).toLowerCase() === 'true'
+    if (locale === 'en') {
+      if (meta.dpt === '1.005') return boolVal ? 'Alarm (1)' : 'No Alarm (0)'
+      if (meta.dpt === '1.008') return boolVal ? 'Down (1)' : 'Up (0)'
+      if (meta.dpt === '1.009') return boolVal ? 'Close (1)' : 'Open (0)'
+      if (meta.dpt === '1.010') return boolVal ? 'Start (1)' : 'Stop (0)'
+      if (meta.dpt === '1.019') return boolVal ? 'Open (1)' : 'Closed (0)'
+      return boolVal ? 'ON (1)' : 'OFF (0)'
+    }
+    if (meta.dpt === '1.005') return boolVal ? 'Alarm (1)' : 'Kein Alarm (0)'
     if (meta.dpt === '1.008') return boolVal ? 'Ab (1)' : 'Auf (0)'
-    if (meta.dpt === '1.010') return boolVal ? 'Start (1)' : 'Stop (0)'
     if (meta.dpt === '1.009') return boolVal ? 'Schließen (1)' : 'Öffnen (0)'
+    if (meta.dpt === '1.010') return boolVal ? 'Start (1)' : 'Stop (0)'
+    if (meta.dpt === '1.019') return boolVal ? 'Offen (1)' : 'Geschlossen (0)'
     return boolVal ? 'EIN (1)' : 'AUS (0)'
   }
 

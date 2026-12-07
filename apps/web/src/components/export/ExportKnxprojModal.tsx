@@ -40,6 +40,7 @@ export const ExportKnxprojModal: React.FC<ExportKnxprojModalProps> = ({
   const [customKey, setCustomKey] = useState('')
   const [saveKeyPermanently, setSaveKeyPermanently] = useState(false)
   const [showKeyField, setShowKeyField] = useState(false)
+  const [isKeyFocused, setIsKeyFocused] = useState(false)
   const [isExporting, setIsExporting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [isSuccess, setIsSuccess] = useState(false)
@@ -246,20 +247,44 @@ export const ExportKnxprojModal: React.FC<ExportKnxprojModalProps> = ({
                     rows={4}
                     placeholder={t('export.keyTextareaPlaceholder')}
                     value={customKey}
+                    autoComplete="off"
+                    spellCheck={false}
+                    style={
+                      !showKeyField && customKey
+                        ? ({ WebkitTextSecurity: 'disc' } as React.CSSProperties)
+                        : undefined
+                    }
+                    onFocus={() => setIsKeyFocused(true)}
+                    onBlur={() => setIsKeyFocused(false)}
                     onChange={(e) => {
                       setCustomKey(e.target.value)
                       if (e.target.value.trim()) {
                         setUseCustomKey(true)
                       }
                     }}
-                    className={`w-full pl-3 pr-10 py-2 bg-slate-900 border border-slate-700 rounded-lg text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 resize-y transition-all ${
-                      !showKeyField && customKey ? 'filter blur-[3px] select-none' : ''
-                    }`}
+                    className="w-full pl-3 pr-10 py-2 bg-slate-900 border border-slate-700 rounded-lg text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 resize-y transition-all"
                   />
+                  {!showKeyField && customKey && !isKeyFocused && (
+                    <div
+                      onClick={() => setShowKeyField(true)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          setShowKeyField(true)
+                        }
+                      }}
+                      title={t('export.showKey')}
+                      className="absolute inset-0 pl-3 pr-10 py-2 bg-slate-900 border border-slate-700 rounded-lg text-xs font-mono text-slate-400 overflow-hidden whitespace-pre-wrap break-all cursor-pointer select-none"
+                    >
+                      {customKey.replace(/[^\r\n]/g, '•')}
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => setShowKeyField(!showKeyField)}
-                    className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-200"
+                    className="absolute right-2.5 top-2.5 z-10 text-slate-400 hover:text-slate-200"
                     title={showKeyField ? t('export.hideKey') : t('export.showKey')}
                   >
                     {showKeyField ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}

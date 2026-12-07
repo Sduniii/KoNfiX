@@ -1,6 +1,6 @@
 import React, { memo } from 'react'
 import { Handle, Position } from '@xyflow/react'
-import { Sliders, Activity, Trash2 } from 'lucide-react'
+import { Sliders, Trash2 } from 'lucide-react'
 import { FunctionBlock, GroupAddress } from '../../../types/knx'
 import { useTranslation } from '../../../i18n'
 
@@ -23,7 +23,6 @@ export const ThresholdBlockNodeComponent: React.FC<ThresholdBlockNodeProps> = ({
   const out = state.out ?? false
   const threshOn = block.parameters?.threshold_on ?? 24.0
   const threshOff = block.parameters?.threshold_off ?? 22.0
-  const direction = block.parameters?.direction ?? 'Above'
 
   const getGa = (pinId: string) => {
     return groupAddresses.find(

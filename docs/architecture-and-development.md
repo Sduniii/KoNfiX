@@ -26,7 +26,7 @@ flowchart TD
     end
 
     subgraph KNXNet["Physical KNX Network"]
-        GW["KNX IP Secure Gateway (192.168.1.50:3671)"]
+        GW["KNX IP Secure Gateway (192.168.1.120:3671)"]
         Coupler["Line Coupler / IP Router (1.1.0)"]
         TP1["Line 1.1 TP (Ground Floor)"]
         TP2["Line 1.2 TP (Upper Floor)"]

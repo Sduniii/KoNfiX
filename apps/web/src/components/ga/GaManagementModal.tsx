@@ -8,17 +8,14 @@ import {
   Unlock,
   Check,
   Search,
-  Filter,
-  Download,
   FileSpreadsheet,
   FileCode,
-  Sliders,
   Edit2,
-  Building,
 } from 'lucide-react'
 import { Project, GroupAddress, GaScheme } from '../../types/knx'
 import { downloadEtsCsv, downloadEtsXml } from '../../services/api'
 import { useTranslation } from '../../i18n'
+import { parseAndValidateGroupAddress } from '../../utils/gaValidation'
 
 interface GaManagementModalProps {
   isOpen: boolean
@@ -116,32 +113,15 @@ export const GaManagementModal: React.FC<GaManagementModalProps> = ({
   }
 
   const handleSaveEdit = (ga: GroupAddress) => {
-    const parts = editAddress.trim().split('/')
-    if (parts.length !== 3) {
-      setEditError(t('ga.errGaFormat'))
+    const parsed = parseAndValidateGroupAddress(editAddress)
+    if (!parsed.ok) {
+      setEditError(parsed.errorKey === 'format' ? t('ga.errGaFormat') : t('ga.errGaBounds'))
       return
     }
-    const main = parseInt(parts[0], 10)
-    const middle = parseInt(parts[1], 10)
-    const sub = parseInt(parts[2], 10)
-
-    if (
-      isNaN(main) ||
-      isNaN(middle) ||
-      isNaN(sub) ||
-      main < 0 ||
-      main > 31 ||
-      middle < 0 ||
-      middle > 7 ||
-      sub < 0 ||
-      sub > 255
-    ) {
-      setEditError(t('ga.errGaBounds'))
-      return
-    }
+    const { address, main, middle, sub } = parsed
 
     const collision = project?.group_addresses.find(
-      (g) => g.id !== ga.id && g.address === `${main}/${middle}/${sub}`
+      (g) => g.id !== ga.id && g.address === address
     )
     if (collision) {
       setEditError(t('ga.errGaCollision', { name: collision.name }))
@@ -150,7 +130,7 @@ export const GaManagementModal: React.FC<GaManagementModalProps> = ({
 
     onUpdateGroupAddress({
       ...ga,
-      address: `${main}/${middle}/${sub}`,
+      address,
       main,
       middle,
       sub,

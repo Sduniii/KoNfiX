@@ -15,7 +15,7 @@
 
 ## Project Comparison & Revision Diff (`ProjectCompareModal`)
 
-* **4-Tier Hierarchical Difference Engine:** Compares the active project side-by-side against any local `.konfix` project, uploaded `.knxproj` archive, or historical revision across:
+* **4-Tier Hierarchical Difference Engine:** Compares the active project side-by-side against any local `.konfix` project, uploaded `.json` project export, or historical revision across:
   1. *Topology & Devices:* Added, removed, or relocated devices.
   2. *Group Addresses:* Added, removed, renamed GAs, and DPT mismatches.
   3. *Device Parameters:* Deviations down to byte and bitfield parameters.

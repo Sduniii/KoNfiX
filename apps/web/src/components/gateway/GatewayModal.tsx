@@ -788,7 +788,7 @@ export const GatewayModal: React.FC<GatewayModalProps> = ({
         {/* Footer */}
         <div className="px-6 py-3.5 border-t border-slate-800 bg-slate-900/80 flex items-center justify-between text-xs text-slate-400">
           <div>
-            Protokoll:{' '}
+            {t('common.protocol')}:{' '}
             <span className="font-mono text-slate-300">{t('gateway.protocolInfo')}</span>
           </div>
           <button

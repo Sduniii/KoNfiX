@@ -114,6 +114,52 @@ pub enum DiagnosticsEvent {
     ProgModeDetected(DeviceProgModeInfo),
 }
 
+/// Parses and validates a KNX line address (`"area.line"` with `0 <= area <= 15` and `0 <= line <= 15`).
+pub fn parse_line_address(line_str: &str) -> Result<(u16, u16), String> {
+    let parts: Vec<&str> = line_str.trim().split('.').collect();
+    if parts.len() != 2 {
+        return Err("Ungültiges Linienformat (erwartet z. B. '1.1')".to_string());
+    }
+    let area = parts[0]
+        .parse::<u16>()
+        .map_err(|_| "Ungültiger Bereich".to_string())?;
+    let line = parts[1]
+        .parse::<u16>()
+        .map_err(|_| "Ungültige Linie".to_string())?;
+    if area > 15 {
+        return Err(format!("Ungültiger Bereich '{}' (erlaubt: 0..15)", area));
+    }
+    if line > 15 {
+        return Err(format!("Ungültige Linie '{}' (erlaubt: 0..15)", line));
+    }
+    Ok((area, line))
+}
+
+/// Ensures exactly one device is in programming mode before broadcasting `A_IndividualAddress_Write`.
+pub fn ensure_single_prog_mode_device(
+    prog_devices: &[DeviceProgModeInfo],
+) -> Result<&DeviceProgModeInfo, String> {
+    if prog_devices.is_empty() {
+        return Err(
+            "Kein KNX-Gerät im Programmiermodus gefunden. Bitte drücken Sie die Programmiertaste am Gerät (rote LED muss leuchten) und versuchen Sie es erneut."
+                .to_string(),
+        );
+    }
+    if prog_devices.len() > 1 {
+        let addrs = prog_devices
+            .iter()
+            .map(|d| d.address.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(format!(
+            "Sicherheitsstopp: Es wurden {} Geräte im Programmiermodus gefunden ({}). Bitte stellen Sie sicher, dass nur an genau einem Gerät die Programmiertaste aktiv ist!",
+            prog_devices.len(),
+            addrs
+        ));
+    }
+    Ok(&prog_devices[0])
+}
+
 #[derive(Clone)]
 pub struct DiagnosticsManager {
     knx_manager: Arc<KnxNetManager>,
@@ -247,16 +293,12 @@ impl DiagnosticsManager {
     ) -> Result<(), String> {
         self.stop_line_scan().await;
 
-        let parts: Vec<&str> = line_str.trim().split('.').collect();
-        if parts.len() != 2 {
-            return Err("Ungültiges Linienformat (erwartet z. B. '1.1')".to_string());
-        }
-        let area = parts[0].parse::<u16>().map_err(|_| "Ungültiger Bereich")?;
-        let line = parts[1].parse::<u16>().map_err(|_| "Ungültige Linie")?;
+        let (area, line) = parse_line_address(line_str)?;
+        let line_clean = format!("{}.{}", area, line);
 
         let start_dev = start_device.max(1);
         let end_dev = end_device.max(start_dev);
-        let total_count = (end_dev - start_dev + 1) as usize;
+        let total_count = (end_dev as usize).saturating_sub(start_dev as usize) + 1;
 
         // Get gateway IA if connected
         let gw_status = self.knx_manager.get_status().await;
@@ -317,13 +359,13 @@ impl DiagnosticsManager {
         // Initialize progress
         {
             let proj = self.project.read().await;
-            let line_prefix = format!("{}.", line_str);
+            let line_prefix = format!("{}.", line_clean);
             let line_proj_count = proj.devices.iter().filter(|d| d.individual_address.starts_with(&line_prefix)).count();
             let gw_in_line = if gw_status.connected && gw_ia_str.starts_with(&line_prefix) && !proj.devices.iter().any(|d| d.individual_address == gw_ia_str) { 1 } else { 0 };
 
             let mut prog = self.scan_progress.write().await;
             prog.is_running = true;
-            prog.line = line_str.to_string();
+            prog.line = line_clean.clone();
             prog.current_address = None;
             prog.scanned_count = 0;
             prog.total_count = total_count;
@@ -339,7 +381,7 @@ impl DiagnosticsManager {
         }
 
         let self_clone = self.clone();
-        let line_copy = line_str.to_string();
+        let line_copy = line_clean;
 
         tokio::spawn(async move {
             info!("Start Linien-Scan auf Linie {} (Geräte {} bis {})...", line_copy, start_dev, end_dev);
@@ -612,6 +654,7 @@ impl DiagnosticsManager {
 
     /// Queries detailed device info (descriptor, mask, manufacturer) for an IA
     pub async fn query_device_info(&self, address: &str) -> Result<DeviceDetailedInfo, String> {
+        let address = address.trim();
         let raw_ia = parse_individual_address(address)
             .ok_or_else(|| format!("Ungültige physikalische Adresse: '{}'", address))?;
 
@@ -789,25 +832,9 @@ impl DiagnosticsManager {
         let mut old_addr_opt = None;
 
         if is_real_bus {
-            // 1. Verify a device is in programming mode
+            // 1. Verify exactly one device is in programming mode (ETS safety check)
             let prog_devices = self.scan_programming_mode(1200).await?;
-            if prog_devices.is_empty() {
-                return Err(
-                    "Kein KNX-Gerät im Programmiermodus gefunden. Bitte drücken Sie die Programmiertaste am Gerät (rote LED muss leuchten) und versuchen Sie es erneut."
-                        .to_string(),
-                );
-            }
-
-            // ETS Safety check: prevent flashing when multiple devices are in programming mode
-            if prog_devices.len() > 1 {
-                let addrs = prog_devices.iter().map(|d| d.address.as_str()).collect::<Vec<_>>().join(", ");
-                return Err(format!(
-                    "Sicherheitsstopp: Es wurden {} Geräte im Programmiermodus gefunden ({}). Bitte stellen Sie sicher, dass nur an genau einem Gerät die Programmiertaste aktiv ist!",
-                    prog_devices.len(), addrs
-                ));
-            }
-
-            let old_addr = prog_devices[0].address.clone();
+            let old_addr = ensure_single_prog_mode_device(&prog_devices)?.address.clone();
             old_addr_opt = Some(old_addr.clone());
 
             // 2. Broadcast write physical address (A_IndividualAddress_Write)
@@ -1127,6 +1154,62 @@ mod tests {
         // Now collisions should be 0
         let new_collisions = diag_mgr.check_address_collisions().await;
         assert_eq!(new_collisions.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn test_diagnostics_invalid_area_line_bounds_do_not_panic() {
+        let project = Arc::new(RwLock::new(Project::default()));
+        let simulator = Arc::new(Simulator::new(project.clone()));
+        let knx_manager = Arc::new(KnxNetManager::new(simulator.clone()));
+        let diag_mgr = DiagnosticsManager::new(knx_manager, project, simulator);
+
+        // Out-of-range area (>15) and line (>15) and malformed formats must fail cleanly
+        assert!(diag_mgr.start_line_scan("16.1", 1, 10).await.is_err());
+        assert!(diag_mgr.start_line_scan("1.16", 1, 10).await.is_err());
+        assert!(diag_mgr.start_line_scan("999.999", 1, 10).await.is_err());
+        assert!(diag_mgr.start_line_scan("1.1.1", 1, 10).await.is_err());
+        assert!(diag_mgr.start_line_scan("abc.1", 1, 10).await.is_err());
+        assert!(diag_mgr.start_line_scan("", 1, 10).await.is_err());
+
+        // Inverted / zero device range must not underflow or panic
+        assert!(diag_mgr.start_line_scan("0.0", 0, 0).await.is_ok());
+        diag_mgr.stop_line_scan().await;
+        assert!(diag_mgr.start_line_scan("15.15", 20, 5).await.is_ok());
+        diag_mgr.stop_line_scan().await;
+
+        // Out-of-range IA in query_device_info must return Err without panicking
+        assert!(diag_mgr.query_device_info("16.1.1").await.is_err());
+        assert!(diag_mgr.query_device_info("1.16.1").await.is_err());
+        assert!(diag_mgr.query_device_info("1.1.256").await.is_err());
+        assert!(diag_mgr.query_device_info("1.1").await.is_err());
+        assert!(diag_mgr.query_device_info("").await.is_err());
+    }
+
+    #[test]
+    fn test_diagnostics_multi_prog_mode_safety() {
+        assert!(ensure_single_prog_mode_device(&[]).is_err());
+
+        let single = vec![DeviceProgModeInfo {
+            address: "1.1.10".to_string(),
+            detected_at: "12:00:00".to_string(),
+            mask_version: None,
+        }];
+        assert_eq!(ensure_single_prog_mode_device(&single).unwrap().address, "1.1.10");
+
+        let multiple = vec![
+            DeviceProgModeInfo {
+                address: "1.1.10".to_string(),
+                detected_at: "12:00:00".to_string(),
+                mask_version: None,
+            },
+            DeviceProgModeInfo {
+                address: "1.1.11".to_string(),
+                detected_at: "12:00:01".to_string(),
+                mask_version: None,
+            },
+        ];
+        let err = ensure_single_prog_mode_device(&multiple).unwrap_err();
+        assert!(err.contains("Sicherheitsstopp"));
     }
 }
 

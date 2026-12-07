@@ -45,6 +45,12 @@ export const en: Translations = {
     unknown: 'Unknown',
     warning: 'Warning',
     info: 'Info',
+    protocol: 'Protocol',
+    mask: 'Mask',
+    noGasInProject: 'No group addresses available in project.',
+    errStartFlashJob: 'Failed to start programming job',
+    showMoreParams: 'Showing 30 of {total} parameters — Show all ({total})',
+    showLessParams: 'Show fewer parameters (first 30)',
   },
   header: {
     brandingSub: 'Visual KNX Configurator',

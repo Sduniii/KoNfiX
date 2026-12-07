@@ -1,6 +1,6 @@
 import React, { memo } from 'react'
 import { Handle, Position } from '@xyflow/react'
-import { MapPin, ExternalLink, ArrowRight, ArrowLeft } from 'lucide-react'
+import { MapPin, ExternalLink, ArrowRight } from 'lucide-react'
 import { useTranslation } from '../../../i18n'
 
 export interface RoomPortalData {
@@ -27,7 +27,7 @@ interface RoomPortalNodeProps {
   selected?: boolean
 }
 
-export const RoomPortalNodeComponent: React.FC<RoomPortalNodeProps> = ({ id, data, selected }) => {
+export const RoomPortalNodeComponent: React.FC<RoomPortalNodeProps> = ({ data, selected }) => {
   const { t } = useTranslation()
   const {
     direction,

@@ -1,8 +1,34 @@
 import puppeteer, { Browser, Page } from 'puppeteer-core'
-import { spawn, ChildProcess } from 'child_process'
+import { spawn, spawnSync, ChildProcess } from 'child_process'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, copyFileSync, statSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve, basename } from 'path'
+
+function resolveBrowserPath(): string {
+  if (process.env.KONFIX_BROWSER_PATH && existsSync(process.env.KONFIX_BROWSER_PATH)) {
+    return process.env.KONFIX_BROWSER_PATH
+  }
+  const candidates = [
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/google-chrome',
+    '/usr/bin/vivaldi',
+    '/usr/bin/brave-browser',
+  ]
+  for (const c of candidates) {
+    if (existsSync(c)) return c
+  }
+  for (const bin of ['chromium', 'chromium-browser', 'google-chrome', 'vivaldi']) {
+    const res = spawnSync('which', [bin], { encoding: 'utf8' })
+    const resolved = res.stdout?.trim()
+    if (res.status === 0 && resolved && existsSync(resolved)) {
+      return resolved
+    }
+  }
+  throw new Error(
+    'Kein Chromium-kompatibler Browser gefunden (KONFIX_BROWSER_PATH setzen oder chromium/google-chrome/vivaldi installieren).'
+  )
+}
 
 function parseProjectArg(): string | null {
   for (let i = 0; i < process.argv.length; i++) {
@@ -19,7 +45,7 @@ function parseProjectArg(): string | null {
 
 const ROOT_DIR = resolve(import.meta.dir, '..')
 const SERVER_BIN = join(ROOT_DIR, 'target/debug/konfix')
-const BROWSER_PATH = process.env.KONFIX_BROWSER_PATH || '/usr/bin/vivaldi'
+const BROWSER_PATH = resolveBrowserPath()
 const PORT = 18080
 const BASE_URL = `http://127.0.0.1:${PORT}`
 const PROJECT_PATH = parseProjectArg()

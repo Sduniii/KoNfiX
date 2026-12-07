@@ -332,6 +332,9 @@ impl TopologyManager {
             } else if line.coupler_filter_mode == LineCouplerFilterMode::BlockAll {
                 action = FilterAction::Block;
                 reason = "Blockiert: Koppler-Modus 'Sperren'".to_string();
+            } else if ga.unfiltered {
+                action = FilterAction::Forward;
+                reason = "Weitergeleitet: Gruppenadresse als 'Unfiltered' markiert".to_string();
             } else if is_manual {
                 action = FilterAction::Forward;
                 reason = "Weitergeleitet: Manuelle Freigabe in Koppler-Konfiguration".to_string();
@@ -1126,5 +1129,58 @@ mod tests {
         assert_eq!(audit.unexpectedly_blocked_gas.len(), 1);
         assert_eq!(audit.unexpectedly_blocked_gas[0].ga_address, "0/1/1");
         assert_eq!(audit.discrepancy_count, 1);
+    }
+
+    #[test]
+    fn test_calculate_filter_table_forwards_unfiltered_ga() {
+        let line_id = Uuid::new_v4();
+        let area_id = Uuid::new_v4();
+        let ga_unfiltered_id = Uuid::new_v4();
+
+        let project = Project {
+            topology: Some(ProjectTopology {
+                areas: vec![TopologyArea {
+                    id: area_id,
+                    area_number: 1,
+                    address: "1".to_string(),
+                    name: "Bereich 1".to_string(),
+                    medium: KnxMediumType::Tp,
+                    lines: vec![TopologyLine {
+                        id: line_id,
+                        area_id,
+                        line_number: 1,
+                        address: "1.1".to_string(),
+                        name: "Linie 1.1".to_string(),
+                        medium: KnxMediumType::Tp,
+                        coupler_device_id: None,
+                        coupler_filter_mode: LineCouplerFilterMode::Filter,
+                        manual_forward_gas: vec![],
+                        description: "".to_string(),
+                    }],
+                }],
+            }),
+            group_addresses: vec![GroupAddress {
+                id: ga_unfiltered_id,
+                address: "1/2/3".to_string(),
+                main: 1,
+                middle: 2,
+                sub: 3,
+                name: "Ungefilterte GA".to_string(),
+                dpt: "1.001".to_string(),
+                unfiltered: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        let summary = TopologyManager::calculate_filter_table(&project, line_id).unwrap();
+        assert_eq!(summary.forwarded_count, 1);
+        assert_eq!(summary.entries[0].action, FilterAction::Forward);
+        // 1/2/3 => (1 << 11) | (2 << 8) | 3 = 2048 + 512 + 3 = 2563
+        let raw_ga = (1u16 << 11) | (2u16 << 8) | 3u16;
+        let byte_idx = (raw_ga / 8) as usize;
+        let bit_idx = (raw_ga % 8) as usize;
+        let hex_bytes = hex::decode(&summary.raw_bitmap_hex).unwrap();
+        assert_ne!(hex_bytes[byte_idx] & (1 << bit_idx), 0);
     }
 }

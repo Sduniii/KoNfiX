@@ -665,6 +665,125 @@ pub fn build_tunnelling_ack(channel_id: u8, seq_counter: u8, status: u8) -> Vec<
     ]
 }
 
+fn parse_json_f64(value: &serde_json::Value) -> Option<f64> {
+    match value {
+        serde_json::Value::Number(n) => n.as_f64(),
+        serde_json::Value::String(s) => s.trim().parse::<f64>().ok(),
+        _ => None,
+    }
+}
+
+fn parse_json_u64(value: &serde_json::Value) -> Option<u64> {
+    match value {
+        serde_json::Value::Number(n) => n
+            .as_u64()
+            .or_else(|| n.as_f64().filter(|f| f.is_finite() && *f >= 0.0).map(|f| f.round() as u64)),
+        serde_json::Value::String(s) => {
+            let trimmed = s.trim();
+            trimmed.parse::<u64>().ok().or_else(|| {
+                trimmed
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|f| f.is_finite() && *f >= 0.0)
+                    .map(|f| f.round() as u64)
+            })
+        }
+        _ => None,
+    }
+}
+
+fn parse_dpt3_step(value: &serde_json::Value) -> Option<u8> {
+    if let serde_json::Value::Object(obj) = value {
+        let dir = obj
+            .get("control")
+            .or_else(|| obj.get("direction"))
+            .and_then(crate::dpt::parse_dpt1_bool)
+            .unwrap_or(false);
+        let step = obj
+            .get("step")
+            .or_else(|| obj.get("step_code"))
+            .and_then(parse_json_u64)
+            .unwrap_or(0)
+            .min(7) as u8;
+        return Some((if dir { 0x08 } else { 0x00 }) | (step & 0x07));
+    }
+    let raw = parse_json_u64(value)?;
+    Some(raw.min(15) as u8)
+}
+
+fn parse_dpt232_rgb(value: &serde_json::Value) -> Option<[u8; 3]> {
+    match value {
+        serde_json::Value::Array(arr) if arr.len() >= 3 => {
+            let r = parse_json_f64(&arr[0])?.round().clamp(0.0, 255.0) as u8;
+            let g = parse_json_f64(&arr[1])?.round().clamp(0.0, 255.0) as u8;
+            let b = parse_json_f64(&arr[2])?.round().clamp(0.0, 255.0) as u8;
+            Some([r, g, b])
+        }
+        serde_json::Value::Object(obj) => {
+            let r_val = obj.get("r").or_else(|| obj.get("R"))?;
+            let g_val = obj.get("g").or_else(|| obj.get("G"))?;
+            let b_val = obj.get("b").or_else(|| obj.get("B"))?;
+            let r = parse_json_f64(r_val)?.round().clamp(0.0, 255.0) as u8;
+            let g = parse_json_f64(g_val)?.round().clamp(0.0, 255.0) as u8;
+            let b = parse_json_f64(b_val)?.round().clamp(0.0, 255.0) as u8;
+            Some([r, g, b])
+        }
+        serde_json::Value::Number(_) => {
+            let packed = parse_json_u64(value)?;
+            if packed > 0x00FF_FFFF {
+                return None;
+            }
+            Some([
+                ((packed >> 16) & 0xFF) as u8,
+                ((packed >> 8) & 0xFF) as u8,
+                (packed & 0xFF) as u8,
+            ])
+        }
+        serde_json::Value::String(s) => {
+            let trimmed = s.trim();
+            let hex_part = trimmed
+                .strip_prefix('#')
+                .or_else(|| trimmed.strip_prefix("0x"))
+                .or_else(|| trimmed.strip_prefix("0X"));
+            if let Some(hex) = hex_part {
+                if hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
+                    let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
+                    let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
+                    return Some([r, g, b]);
+                }
+                return None;
+            }
+            if trimmed.len() == 6 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+                let r = u8::from_str_radix(&trimmed[0..2], 16).ok()?;
+                let g = u8::from_str_radix(&trimmed[2..4], 16).ok()?;
+                let b = u8::from_str_radix(&trimmed[4..6], 16).ok()?;
+                return Some([r, g, b]);
+            }
+            if trimmed.contains(',') {
+                let parts: Vec<&str> = trimmed.split(',').collect();
+                if parts.len() == 3 {
+                    let r = parts[0].trim().parse::<f64>().ok()?.round().clamp(0.0, 255.0) as u8;
+                    let g = parts[1].trim().parse::<f64>().ok()?.round().clamp(0.0, 255.0) as u8;
+                    let b = parts[2].trim().parse::<f64>().ok()?.round().clamp(0.0, 255.0) as u8;
+                    return Some([r, g, b]);
+                }
+                return None;
+            }
+            let packed = trimmed.parse::<u64>().ok()?;
+            if packed > 0x00FF_FFFF {
+                return None;
+            }
+            Some([
+                ((packed >> 16) & 0xFF) as u8,
+                ((packed >> 8) & 0xFF) as u8,
+                (packed & 0xFF) as u8,
+            ])
+        }
+        _ => None,
+    }
+}
+
 /// Builds TUNNELLING_REQUEST frame with L_Data.req cEMI frame
 pub fn build_tunnelling_request(
     channel_id: u8,
@@ -673,6 +792,10 @@ pub fn build_tunnelling_request(
     dpt: &str,
     value: &serde_json::Value,
 ) -> Option<Vec<u8>> {
+    if dpt.trim().is_empty() {
+        return None;
+    }
+    let norm_dpt = crate::dpt::normalize_dpt(dpt);
     let ga_raw = parse_group_address(dest_ga)?;
 
     let mut cemi = vec![
@@ -684,40 +807,164 @@ pub fn build_tunnelling_request(
     cemi.extend_from_slice(&[0x00, 0x00]); // Source address (filled by interface)
     cemi.extend_from_slice(&ga_raw.to_be_bytes()); // Destination Group Address
 
-    if dpt.starts_with("1.") {
+    if norm_dpt.starts_with("1.") {
         // 1-bit boolean (Switch, Move, etc.)
-        let is_on = value.as_bool().unwrap_or(false);
+        let is_on = crate::dpt::parse_dpt1_bool(value)?;
         cemi.push(0x01); // Data length = 1
         cemi.push(0x00); // TPCI: UDP
         cemi.push(if is_on { 0x81 } else { 0x80 }); // APCI: GroupValue_Write with 1-bit data
-    } else if dpt.starts_with("5.") {
-        // 8-bit scaling (0..100% -> 0..255)
-        let pct = value.as_u64().unwrap_or(0).min(100) as f64;
-        let val_byte = (pct * 255.0 / 100.0).round() as u8;
+    } else if norm_dpt.starts_with("3.") {
+        // 4-bit controlled step (Dimming / Blinds)
+        let ctrl_step = parse_dpt3_step(value)?;
+        cemi.push(0x01); // Data length = 1
+        cemi.push(0x00); // TPCI: UDP
+        cemi.push(0x80 | (ctrl_step & 0x0F));
+    } else if norm_dpt.starts_with("5.") {
+        let raw_val = parse_json_f64(value)?;
+        if !raw_val.is_finite() {
+            return None;
+        }
+        let val_byte = if norm_dpt == "5.001" {
+            // DPT_Scaling: 0..100% -> 0..255
+            (raw_val.clamp(0.0, 100.0) * 255.0 / 100.0).round() as u8
+        } else if norm_dpt == "5.003" {
+            // DPT_Angle: 0..360° -> 0..255
+            (raw_val.clamp(0.0, 360.0) * 255.0 / 360.0).round() as u8
+        } else {
+            // 5.004 / 5.005 / 5.010 / other 5.*: 0..255 1:1
+            raw_val.round().clamp(0.0, 255.0) as u8
+        };
         cemi.push(0x02); // Data length = 2
         cemi.push(0x00); // TPCI: UDP
         cemi.push(0x80); // APCI: GroupValue_Write
         cemi.push(val_byte);
-    } else if dpt.starts_with("9.") {
-        // 2-byte float (Temperature)
-        let temp = value.as_f64().unwrap_or(20.0);
+    } else if norm_dpt.starts_with("6.") {
+        let raw_val = parse_json_f64(value)?;
+        if !raw_val.is_finite() {
+            return None;
+        }
+        let val_i8 = raw_val.round().clamp(-128.0, 127.0) as i8;
+        cemi.push(0x02);
+        cemi.push(0x00);
+        cemi.push(0x80);
+        cemi.push(val_i8 as u8);
+    } else if norm_dpt.starts_with("7.") {
+        let raw_val = parse_json_f64(value)?;
+        if !raw_val.is_finite() {
+            return None;
+        }
+        let val_u16 = raw_val.round().clamp(0.0, 65535.0) as u16;
+        cemi.push(0x03);
+        cemi.push(0x00);
+        cemi.push(0x80);
+        cemi.extend_from_slice(&val_u16.to_be_bytes());
+    } else if norm_dpt.starts_with("8.") {
+        let raw_val = parse_json_f64(value)?;
+        if !raw_val.is_finite() {
+            return None;
+        }
+        let val_i16 = raw_val.round().clamp(-32768.0, 32767.0) as i16;
+        cemi.push(0x03);
+        cemi.push(0x00);
+        cemi.push(0x80);
+        cemi.extend_from_slice(&val_i16.to_be_bytes());
+    } else if norm_dpt.starts_with("9.") {
+        // 2-byte KNX float
+        let temp = parse_json_f64(value)?;
         let float_bytes = encode_knx_float2(temp as f32);
         cemi.push(0x03);
         cemi.push(0x00);
         cemi.push(0x80);
         cemi.extend_from_slice(&float_bytes);
-    } else if dpt.starts_with("18.") {
-        // Scene control (1-byte)
-        let scn = value.as_u64().unwrap_or(1).saturating_sub(1) as u8;
+    } else if norm_dpt.starts_with("12.") {
+        let raw_val = parse_json_f64(value)?;
+        if !raw_val.is_finite() {
+            return None;
+        }
+        let val_u32 = raw_val.round().clamp(0.0, u32::MAX as f64) as u32;
+        cemi.push(0x05);
+        cemi.push(0x00);
+        cemi.push(0x80);
+        cemi.extend_from_slice(&val_u32.to_be_bytes());
+    } else if norm_dpt.starts_with("13.") {
+        let raw_val = parse_json_f64(value)?;
+        if !raw_val.is_finite() {
+            return None;
+        }
+        let val_i32 = raw_val.round().clamp(i32::MIN as f64, i32::MAX as f64) as i32;
+        cemi.push(0x05);
+        cemi.push(0x00);
+        cemi.push(0x80);
+        cemi.extend_from_slice(&val_i32.to_be_bytes());
+    } else if norm_dpt.starts_with("14.") {
+        let raw_val = parse_json_f64(value)?;
+        let val_f32 = raw_val as f32;
+        cemi.push(0x05);
+        cemi.push(0x00);
+        cemi.push(0x80);
+        cemi.extend_from_slice(&val_f32.to_be_bytes());
+    } else if norm_dpt.starts_with("17.") {
+        // Scene number (wire 0..63 per dpt.rs STANDARD_DPTS & §3.18)
+        let raw_val = parse_json_u64(value)?;
+        if raw_val > 63 {
+            return None;
+        }
+        let scn = (raw_val as u8) & 0x3F;
         cemi.push(0x02);
         cemi.push(0x00);
         cemi.push(0x80);
-        cemi.push(scn & 0x3F);
-    } else {
-        // Default 1-bit write
-        cemi.push(0x01);
+        cemi.push(scn);
+    } else if norm_dpt.starts_with("18.") {
+        // Scene control (bit 7 = learn, bits 0..5 = scene 0..63)
+        let ctrl_byte = if let serde_json::Value::Object(obj) = value {
+            let learn = obj
+                .get("learn")
+                .and_then(crate::dpt::parse_dpt1_bool)
+                .unwrap_or(false);
+            let scene_raw = obj.get("scene").and_then(parse_json_u64)?;
+            if scene_raw == 0 || scene_raw > 64 {
+                return None;
+            }
+            let scene = (scene_raw - 1) as u8;
+            (if learn { 0x80 } else { 0x00 }) | (scene & 0x3F)
+        } else {
+            let raw = parse_json_u64(value)?;
+            if raw > 255 {
+                return None;
+            }
+            if raw >= 0x80 {
+                // Preserve learn bit 7 and lower 6-bit scene when raw control byte (0x80..0xBF) is supplied
+                let raw_u8 = raw as u8;
+                (raw_u8 & 0x80) | (raw_u8 & 0x3F)
+            } else {
+                if raw == 0 || raw > 64 {
+                    return None;
+                }
+                ((raw - 1) as u8) & 0x3F
+            }
+        };
+        cemi.push(0x02);
         cemi.push(0x00);
-        cemi.push(0x81);
+        cemi.push(0x80);
+        cemi.push(ctrl_byte);
+    } else if norm_dpt.starts_with("20.") {
+        let raw_val = parse_json_f64(value)?;
+        if !raw_val.is_finite() {
+            return None;
+        }
+        let val_u8 = raw_val.round().clamp(0.0, 255.0) as u8;
+        cemi.push(0x02);
+        cemi.push(0x00);
+        cemi.push(0x80);
+        cemi.push(val_u8);
+    } else if norm_dpt.starts_with("232.") {
+        let rgb = parse_dpt232_rgb(value)?;
+        cemi.push(0x04);
+        cemi.push(0x00);
+        cemi.push(0x80);
+        cemi.extend_from_slice(&rgb);
+    } else {
+        return None;
     }
 
     let total_len = (6 + 4 + cemi.len()) as u16;
@@ -754,7 +1001,11 @@ pub fn parse_tunnelling_request(buf: &[u8]) -> Option<(u8, u8, KnxTelegram)> {
 
     let msg_code = cemi[0];
     let is_req = msg_code == 0x11;
-    let _is_ind = msg_code == 0x29;
+    let is_ind = msg_code == 0x29;
+    if !is_req && !is_ind {
+        // Reject L_Data.con (0x2E) local confirmations and unknown cEMI message codes
+        return None;
+    }
 
     let add_info_len = cemi[1] as usize;
     let base = 2 + add_info_len;
@@ -844,8 +1095,12 @@ pub fn parse_tunnelling_request(buf: &[u8]) -> Option<(u8, u8, KnxTelegram)> {
     } else if apci == 0x0000 {
         ("Read", "1.001", vec![], "Read Request".to_string())
     } else {
-        // Write or Response
-        let tg_name = if is_req { "Write" } else { "Response" };
+        // Write or Response (APCI 0x0040 = GroupValue_Response, 0x0080 = GroupValue_Write)
+        let tg_name = match apci {
+            0x0040 => "Response",
+            0x0080 => "Write",
+            _ => if is_req { "Write" } else { "Response" },
+        };
         if data_len <= 1 {
             // 1-bit boolean inside lowest bit of apci_low
             let bit_val = (apci_low & 0x01) == 1;
@@ -893,31 +1148,48 @@ pub fn parse_tunnelling_request(buf: &[u8]) -> Option<(u8, u8, KnxTelegram)> {
     Some((channel_id, seq_counter, telegram))
 }
 
-/// Encodes f32 to 2-byte KNX float (DPT 9.xxx)
+/// Encodes f32 to 2-byte KNX float (DPT 9.xxx) per 03_07_02 §3.10
 pub fn encode_knx_float2(value: f32) -> [u8; 2] {
-    let sign = if value < 0.0 { 0x8000 } else { 0x0000 };
-    let abs_val = value.abs() * 100.0;
+    let v = value as f64;
+    if !v.is_finite() || v < -671088.64 || v > 670433.28 {
+        return [0x7F, 0xFF];
+    }
+
+    let sign = if v < 0.0 { 0x8000 } else { 0x0000 };
+    let abs_val = v.abs() * 100.0;
     let mut mantissa = abs_val.round() as i32;
     if mantissa == 0 {
         return [0x00, 0x00];
     }
-    let mut exponent = 0i32;
+    let mut exponent = 0u32;
 
     while mantissa > 2047 && exponent < 15 {
-        mantissa >>= 1;
         exponent += 1;
+        mantissa = (abs_val / (1u32 << exponent) as f64).round() as i32;
     }
 
-    if value < 0.0 {
+    if (v >= 0.0 && (mantissa > 2047 || (exponent == 15 && mantissa >= 2047)))
+        || (v < 0.0 && mantissa > 2048)
+    {
+        return [0x7F, 0xFF];
+    }
+
+    if v < 0.0 {
         mantissa = -mantissa & 0x07FF;
     }
 
     let raw = sign | ((exponent as u16 & 0x0F) << 11) | (mantissa as u16 & 0x07FF);
+    if raw == 0x7FFF {
+        return [0x7F, 0xFF];
+    }
     raw.to_be_bytes()
 }
 
-/// Decodes 2-byte KNX float (DPT 9.xxx) to f32
+/// Decodes 2-byte KNX float (DPT 9.xxx) to f32 (`0x7FFF` -> `f32::NAN` per 03_07_02 §3.10)
 pub fn decode_knx_float2(bytes: [u8; 2]) -> f32 {
+    if bytes == [0x7F, 0xFF] {
+        return f32::NAN;
+    }
     let raw = u16::from_be_bytes(bytes);
     let sign = (raw & 0x8000) != 0;
     let exponent = ((raw >> 11) & 0x0F) as i32;
@@ -933,8 +1205,8 @@ pub fn decode_knx_float2(bytes: [u8; 2]) -> f32 {
 // ==========================================
 // KNXnet/IP Tunnel Manager
 use crate::knx_secure::{
-    establish_secure_session, unwrap_secure_frame, wrap_secure_frame, CLIENT_SERIAL,
-    SERVICE_SECURE_WRAPPER,
+    establish_secure_session, unwrap_secure_frame, unwrap_secure_frame_checked, wrap_secure_frame,
+    SecureReplayWindow, CLIENT_SERIAL, SERVICE_SECURE_WRAPPER,
 };
 
 pub enum ActiveTransport {
@@ -972,6 +1244,47 @@ pub struct KnxNetManager {
     telegrams_received: Arc<AtomicU64>,
     last_heartbeat: Arc<RwLock<Option<String>>>,
     pub tx_cemi: broadcast::Sender<Vec<u8>>,
+}
+
+async fn read_knxnet_tcp_frame<R: AsyncReadExt + Unpin>(
+    reader: &mut R,
+) -> Result<(u16, Vec<u8>), String> {
+    let mut hdr_buf = [0u8; 6];
+    reader
+        .read_exact(&mut hdr_buf)
+        .await
+        .map_err(|e| format!("Secure TCP connection closed or header read failed: {}", e))?;
+
+    if hdr_buf[0] != 0x06 || hdr_buf[1] != 0x10 {
+        return Err(format!(
+            "Invalid KNXnet/IP header magic: {:02X} {:02X}",
+            hdr_buf[0], hdr_buf[1]
+        ));
+    }
+
+    let service = u16::from_be_bytes([hdr_buf[2], hdr_buf[3]]);
+    let total_len = u16::from_be_bytes([hdr_buf[4], hdr_buf[5]]) as usize;
+    if total_len < 6 {
+        return Err(format!("Invalid KNXnet/IP frame length < 6: {}", total_len));
+    }
+    if service == SERVICE_SECURE_WRAPPER && total_len < 38 {
+        return Err(format!(
+            "Invalid SECURE_WRAPPER frame length < 38: {}",
+            total_len
+        ));
+    }
+
+    let mut body_buf = vec![0u8; total_len - 6];
+    match tokio::time::timeout(Duration::from_millis(4000), reader.read_exact(&mut body_buf)).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => return Err(format!("Secure TCP body read failed: {}", e)),
+        Err(_) => return Err("Secure TCP body read timed out".to_string()),
+    }
+
+    let mut full_pkt = Vec::with_capacity(total_len);
+    full_pkt.extend_from_slice(&hdr_buf);
+    full_pkt.extend_from_slice(&body_buf);
+    Ok((service, full_pkt))
 }
 
 impl KnxNetManager {
@@ -1469,7 +1782,7 @@ impl KnxNetManager {
         let seq_clone = seq_out.clone();
         let last_hb_clone = last_heartbeat.clone();
         let rx_handle = tokio::spawn(async move {
-            let mut hdr_buf = [0u8; 6];
+            let mut replay_window = SecureReplayWindow::new();
             loop {
                 {
                     let guard = conn_clone.read().await;
@@ -1478,36 +1791,22 @@ impl KnxNetManager {
                     }
                 }
 
-                if reader.read_exact(&mut hdr_buf).await.is_err() {
-                    warn!("Secure TCP connection closed by gateway");
-                    break;
-                }
+                let (service, full_pkt) = match read_knxnet_tcp_frame(&mut reader).await {
+                    Ok(frame) => frame,
+                    Err(e) => {
+                        warn!("Closing Secure TCP reader: {}", e);
+                        break;
+                    }
+                };
+                let total_len = full_pkt.len();
 
-                if hdr_buf[0] != 0x06 || hdr_buf[1] != 0x10 {
-                    continue;
-                }
-
-                let total_len = u16::from_be_bytes([hdr_buf[4], hdr_buf[5]]) as usize;
-                if total_len < 6 {
-                    continue;
-                }
-
-                let mut body_buf = vec![0u8; total_len - 6];
-                if !matches!(
-                    tokio::time::timeout(Duration::from_millis(4000), reader.read_exact(&mut body_buf)).await,
-                    Ok(Ok(_))
-                ) {
-                    warn!("Secure TCP body read failed or timed out");
-                    break;
-                }
-
-                let mut full_pkt = Vec::with_capacity(total_len);
-                full_pkt.extend_from_slice(&hdr_buf);
-                full_pkt.extend_from_slice(&body_buf);
-
-                let service = u16::from_be_bytes([hdr_buf[2], hdr_buf[3]]);
                 if service == SERVICE_SECURE_WRAPPER {
-                    match unwrap_secure_frame(&session_key, session_id, &full_pkt) {
+                    match unwrap_secure_frame_checked(
+                        &session_key,
+                        session_id,
+                        &full_pkt,
+                        &mut replay_window,
+                    ) {
                         Ok(dec) => {
                             if dec.len() >= 4 {
                                 let inner_service = u16::from_be_bytes([dec[2], dec[3]]);
@@ -1855,6 +2154,181 @@ mod tests {
             0x05, 0x00, // Claims data_len=5, but truncated
         ];
         assert!(parse_tunnelling_request(&short_frame).is_none());
+    }
+
+    #[test]
+    fn test_dpt9_invalid_7fff_and_overflow_bounds() {
+        // Decoding 0x7FFF must yield NaN per 03_07_02 §3.10
+        assert!(decode_knx_float2([0x7F, 0xFF]).is_nan());
+
+        // Encoding NaN, infinities, and out-of-range values must yield [0x7F, 0xFF]
+        assert_eq!(encode_knx_float2(f32::NAN), [0x7F, 0xFF]);
+        assert_eq!(encode_knx_float2(f32::INFINITY), [0x7F, 0xFF]);
+        assert_eq!(encode_knx_float2(f32::NEG_INFINITY), [0x7F, 0xFF]);
+        assert_eq!(encode_knx_float2(670433.35), [0x7F, 0xFF]);
+        assert_eq!(encode_knx_float2(1_000_000.0), [0x7F, 0xFF]);
+        assert_eq!(encode_knx_float2(-671088.70), [0x7F, 0xFF]);
+        assert_eq!(encode_knx_float2(-1_000_000.0), [0x7F, 0xFF]);
+
+        // Max valid positive (670433.28 -> 0x7FFE) and min valid negative (-671088.64 -> 0xF800)
+        let max_bytes = encode_knx_float2(670433.28);
+        assert_eq!(max_bytes, [0x7F, 0xFE]);
+        assert!((decode_knx_float2(max_bytes) - 670433.28).abs() < 1.0);
+
+        let min_bytes = encode_knx_float2(-671088.64);
+        assert_eq!(min_bytes, [0xF8, 0x00]);
+        assert!((decode_knx_float2(min_bytes) - (-671088.64)).abs() < 1.0);
+    }
+
+    #[test]
+    fn test_build_tunnelling_request_dpts_and_unsupported_rejection() {
+        // DPT 1.* bool & numeric/string coercion
+        for on_val in [
+            serde_json::json!(true),
+            serde_json::json!(1),
+            serde_json::json!("1"),
+            serde_json::json!("true"),
+            serde_json::json!("on"),
+            serde_json::json!("ein"),
+        ] {
+            let pkt = build_tunnelling_request(1, 0, "1/1/1", "1.001", &on_val).unwrap();
+            assert_eq!(pkt[20], 0x81);
+        }
+        for off_val in [
+            serde_json::json!(false),
+            serde_json::json!(0),
+            serde_json::json!("0"),
+            serde_json::json!("false"),
+            serde_json::json!("off"),
+            serde_json::json!("aus"),
+        ] {
+            let pkt = build_tunnelling_request(1, 0, "1/1/1", "1.001", &off_val).unwrap();
+            assert_eq!(pkt[20], 0x80);
+        }
+
+        // DPT 3.007 / 3.008 4-bit step control
+        let dim_up = build_tunnelling_request(1, 0, "1/1/1", "3.007", &serde_json::json!(9)).unwrap();
+        assert_eq!(dim_up[18], 0x01);
+        assert_eq!(dim_up[20], 0x89);
+        let blind_down = build_tunnelling_request(1, 0, "1/1/1", "3.008", &serde_json::json!({"control": true, "step": 3})).unwrap();
+        assert_eq!(blind_down[20], 0x8B);
+
+        // DPT 5.001 (0..100% -> 0..255), 5.003 (0..360° -> 0..255), 5.004/5.010 (0..255 1:1)
+        let pct_50 = build_tunnelling_request(1, 0, "1/1/1", "5.001", &serde_json::json!(50)).unwrap();
+        assert_eq!(pct_50[21], 128);
+        let angle_180 = build_tunnelling_request(1, 0, "1/1/1", "5.003", &serde_json::json!(180)).unwrap();
+        assert_eq!(angle_180[21], 128);
+        let angle_360 = build_tunnelling_request(1, 0, "1/1/1", "5.003", &serde_json::json!(360)).unwrap();
+        assert_eq!(angle_360[21], 255);
+        let u8_200 = build_tunnelling_request(1, 0, "1/1/1", "5.004", &serde_json::json!(200)).unwrap();
+        assert_eq!(u8_200[21], 200);
+        let ucount_250 = build_tunnelling_request(1, 0, "1/1/1", "5.010", &serde_json::json!(250)).unwrap();
+        assert_eq!(ucount_250[21], 250);
+
+        // DPT 6.*, 7.*, 8.*, 12.*, 13.*, 14.*, 20.*
+        let p6 = build_tunnelling_request(1, 0, "1/1/1", "6.001", &serde_json::json!(-10)).unwrap();
+        assert_eq!(p6[21] as i8, -10);
+        let p7 = build_tunnelling_request(1, 0, "1/1/1", "7.005", &serde_json::json!(300)).unwrap();
+        assert_eq!(&p7[21..23], &300u16.to_be_bytes());
+        let p8 = build_tunnelling_request(1, 0, "1/1/1", "8.005", &serde_json::json!(-300)).unwrap();
+        assert_eq!(&p8[21..23], &(-300i16).to_be_bytes());
+        let p12 = build_tunnelling_request(1, 0, "1/1/1", "12.001", &serde_json::json!(70000)).unwrap();
+        assert_eq!(&p12[21..25], &70000u32.to_be_bytes());
+        let p13 = build_tunnelling_request(1, 0, "1/1/1", "13.010", &serde_json::json!(-70000)).unwrap();
+        assert_eq!(&p13[21..25], &(-70000i32).to_be_bytes());
+        let p14 = build_tunnelling_request(1, 0, "1/1/1", "14.056", &serde_json::json!(1234.5)).unwrap();
+        assert_eq!(&p14[21..25], &1234.5f32.to_be_bytes());
+        let p20 = build_tunnelling_request(1, 0, "1/1/1", "20.102", &serde_json::json!(2)).unwrap();
+        assert_eq!(p20[21], 2);
+
+        // DPT 17.001 (0..63) & 18.001 (preserving learn bit 7)
+        let s17 = build_tunnelling_request(1, 0, "1/1/1", "17.001", &serde_json::json!(5)).unwrap();
+        assert_eq!(s17[21], 5);
+        assert!(build_tunnelling_request(1, 0, "1/1/1", "17.001", &serde_json::json!(64)).is_none());
+        let s18_act = build_tunnelling_request(1, 0, "1/1/1", "18.001", &serde_json::json!(5)).unwrap();
+        assert_eq!(s18_act[21], 4);
+        let s18_learn_raw = build_tunnelling_request(1, 0, "1/1/1", "18.001", &serde_json::json!(0x84)).unwrap();
+        assert_eq!(s18_learn_raw[21], 0x84);
+        let s18_learn_obj = build_tunnelling_request(1, 0, "1/1/1", "18.001", &serde_json::json!({"scene": 5, "learn": true})).unwrap();
+        assert_eq!(s18_learn_obj[21], 0x84);
+        assert!(build_tunnelling_request(1, 0, "1/1/1", "18.001", &serde_json::json!(0)).is_none());
+        assert!(build_tunnelling_request(1, 0, "1/1/1", "18.001", &serde_json::json!(256)).is_none());
+        assert!(build_tunnelling_request(1, 0, "1/1/1", "18.001", &serde_json::json!({"scene": 65, "learn": true})).is_none());
+
+        // DPT 232.600 (3-byte RGB)
+        let rgb_arr = build_tunnelling_request(1, 0, "1/1/1", "232.600", &serde_json::json!([255, 128, 1])).unwrap();
+        assert_eq!(rgb_arr[18], 4);
+        assert_eq!(&rgb_arr[21..24], &[255, 128, 1]);
+        let rgb_hex = build_tunnelling_request(1, 0, "1/1/1", "232.600", &serde_json::json!("#FF8001")).unwrap();
+        assert_eq!(&rgb_hex[21..24], &[255, 128, 1]);
+        let rgb_obj = build_tunnelling_request(1, 0, "1/1/1", "232.600", &serde_json::json!({"r": 10, "g": 20, "b": 30})).unwrap();
+        assert_eq!(&rgb_obj[21..24], &[10, 20, 30]);
+
+        // Unrecognized/unsupported DPTs MUST return None instead of bogus 1-bit ON
+        assert!(build_tunnelling_request(1, 0, "1/1/1", "99.999", &serde_json::json!(1)).is_none());
+        assert!(build_tunnelling_request(1, 0, "1/1/1", "var", &serde_json::json!(1)).is_none());
+        assert!(build_tunnelling_request(1, 0, "1/1/1", "", &serde_json::json!(true)).is_none());
+        assert!(build_tunnelling_request(1, 0, "1/1/1", "16.001", &serde_json::json!("hello")).is_none());
+    }
+
+    #[test]
+    fn test_parse_tunnelling_request_rejects_ldata_con_and_classifies_apci() {
+        // L_Data.con (0x2E) must be rejected (None), never mislabeled as "Response"
+        let l_data_con = [
+            0x06, 0x10, 0x04, 0x20, 0x00, 0x15,
+            0x04, 0x01, 0x00, 0x00,
+            0x2E, 0x00, 0xBC, 0xE0, // L_Data.con
+            0x11, 0xFC, 0x09, 0x01, // 1.1.252 -> 1/1/1
+            0x01, 0x00, 0x81,
+        ];
+        assert!(parse_tunnelling_request(&l_data_con).is_none());
+
+        // L_Data.ind (0x29) with GroupValue_Write (0x0080) -> "Write"
+        let mut l_data_ind_write = l_data_con;
+        l_data_ind_write[10] = 0x29;
+        let (_, _, tg_write) = parse_tunnelling_request(&l_data_ind_write).expect("L_Data.ind write");
+        assert_eq!(tg_write.telegram_type, "Write");
+
+        // L_Data.ind (0x29) with GroupValue_Response (0x0040) -> "Response"
+        let mut l_data_ind_resp = l_data_ind_write;
+        l_data_ind_resp[20] = 0x41;
+        let (_, _, tg_resp) = parse_tunnelling_request(&l_data_ind_resp).expect("L_Data.ind response");
+        assert_eq!(tg_resp.telegram_type, "Response");
+    }
+
+    #[tokio::test]
+    async fn test_secure_tcp_reader_breaks_on_desync_and_enforces_replay_window() {
+        // 1. Bad KNXnet/IP magic header must fail (allowing loop to break)
+        let (mut tx, mut rx) = tokio::io::duplex(256);
+        tx.write_all(&[0x05, 0x10, 0x09, 0x50, 0x00, 0x26]).await.unwrap();
+        drop(tx);
+        assert!(read_knxnet_tcp_frame(&mut rx).await.is_err());
+
+        // 2. Invalid total_len < 6 must fail
+        let (mut tx2, mut rx2) = tokio::io::duplex(256);
+        tx2.write_all(&[0x06, 0x10, 0x04, 0x20, 0x00, 0x04]).await.unwrap();
+        drop(tx2);
+        assert!(read_knxnet_tcp_frame(&mut rx2).await.is_err());
+
+        // 3. Valid SECURE_WRAPPER + SecureReplayWindow rejects replayed frame
+        let key = [0x55u8; 16];
+        let session_id = 17;
+        let serial = [0x00, 0x83, 0x7B, 0x40, 0x02, 0x85];
+        let plain_req = build_tunnelling_request(1, 0, "1/1/1", "1.001", &serde_json::json!(true)).unwrap();
+        let wrapped = wrap_secure_frame(&key, session_id, 1, &serial, &plain_req);
+
+        let (mut tx3, mut rx3) = tokio::io::duplex(512);
+        tx3.write_all(&wrapped).await.unwrap();
+        tx3.write_all(&wrapped).await.unwrap(); // replay
+        drop(tx3);
+
+        let mut window = SecureReplayWindow::new();
+        let (svc1, pkt1) = read_knxnet_tcp_frame(&mut rx3).await.unwrap();
+        assert_eq!(svc1, SERVICE_SECURE_WRAPPER);
+        assert!(unwrap_secure_frame_checked(&key, session_id, &pkt1, &mut window).is_ok());
+
+        let (_svc2, pkt2) = read_knxnet_tcp_frame(&mut rx3).await.unwrap();
+        assert!(unwrap_secure_frame_checked(&key, session_id, &pkt2, &mut window).is_err());
     }
 }
 

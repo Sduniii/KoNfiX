@@ -17,18 +17,15 @@ import {
   Download,
   Upload,
   Circle,
-  Clock,
-  Zap,
 } from 'lucide-react'
-import { KnxTelegram, Project, BusStatistics, TelegramFilter } from '../../types/knx'
+import { KnxTelegram, Project, BusStatistics } from '../../types/knx'
 import {
   sendKnxTelegram,
   fetchBusStatistics,
   startBusRecorder,
   stopBusRecorder,
-  pauseBusRecorder,
   clearBusRecorder,
-  getBusExportUrl,
+  downloadBusExport,
   importBusTelegrams,
 } from '../../services/api'
 import { lookupDpt } from '../../utils/dptRegistry'
@@ -79,7 +76,7 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
   const [sendValBool, setSendValBool] = useState<boolean>(true)
   const [sendValPercent, setSendValPercent] = useState<number>(100)
   const [sendValFloat, setSendValFloat] = useState<number>(21.5)
-  const [sendValNum, setSendValNum] = useState<number>(30)
+  const [sendValNum] = useState<number>(30)
   const [sending, setSending] = useState(false)
   const [sendSuccess, setSendSuccess] = useState(false)
 
@@ -421,22 +418,26 @@ export const BusMonitor: React.FC<BusMonitorProps> = ({
 
               {showExportMenu && (
                 <div className="absolute right-0 top-full mt-1 bg-slate-800 border border-slate-700 rounded-lg shadow-xl py-1 z-30 w-44 text-xs font-sans">
-                  <a
-                    href={getBusExportUrl('csv')}
-                    download="busmonitor_export.csv"
-                    onClick={() => setShowExportMenu(false)}
-                    className="block px-3 py-1.5 hover:bg-slate-700 text-slate-200"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowExportMenu(false)
+                      void downloadBusExport('csv')
+                    }}
+                    className="w-full text-left block px-3 py-1.5 hover:bg-slate-700 text-slate-200 cursor-pointer"
                   >
                     {t('monitor.exportCsv')}
-                  </a>
-                  <a
-                    href={getBusExportUrl('xml')}
-                    download="busmonitor_export.xml"
-                    onClick={() => setShowExportMenu(false)}
-                    className="block px-3 py-1.5 hover:bg-slate-700 text-slate-200"
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowExportMenu(false)
+                      void downloadBusExport('xml')
+                    }}
+                    className="w-full text-left block px-3 py-1.5 hover:bg-slate-700 text-slate-200 cursor-pointer"
                   >
                     {t('monitor.exportXml')}
-                  </a>
+                  </button>
                 </div>
               )}
             </div>

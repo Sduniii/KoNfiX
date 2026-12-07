@@ -185,6 +185,34 @@ fn escape_xml(s: &str) -> String {
     out
 }
 
+fn classify_telegram_type(telegram_type: &str) -> Option<&'static str> {
+    let trimmed = telegram_type.trim().as_bytes();
+    if trimmed.get(..5).is_some_and(|b| b.eq_ignore_ascii_case(b"write")) {
+        Some("Write")
+    } else if trimmed.get(..4).is_some_and(|b| b.eq_ignore_ascii_case(b"read")) {
+        Some("Read")
+    } else if trimmed.get(..8).is_some_and(|b| b.eq_ignore_ascii_case(b"response")) {
+        Some("Response")
+    } else {
+        None
+    }
+}
+
+fn sanitize_csv_field(field: &str) -> String {
+    let neutralized: std::borrow::Cow<'_, str> = if field.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        std::borrow::Cow::Owned(format!("'{}", field))
+    } else {
+        std::borrow::Cow::Borrowed(field)
+    };
+
+    if neutralized.contains([';', '"', '\n', '\r']) {
+        let escaped = neutralized.replace('"', "\"\"");
+        format!("\"{}\"", escaped)
+    } else {
+        neutralized.into_owned()
+    }
+}
+
 /// TpFrameLoadCalculator
 /// Reference: KNX System Specification Volume 3/2/1.
 /// Standard KNX TP1 frame:
@@ -338,11 +366,11 @@ impl TelegramRecorder {
         }
 
         self.total_recorded += 1;
-        match telegram.telegram_type.as_str() {
-            "Write" => self.write_count += 1,
-            "Read" => self.read_count += 1,
-            "Response" => self.response_count += 1,
-            _ => self.write_count += 1,
+        match classify_telegram_type(&telegram.telegram_type) {
+            Some("Write") => self.write_count += 1,
+            Some("Read") => self.read_count += 1,
+            Some("Response") => self.response_count += 1,
+            _ => {}
         }
 
         if let Some(ref prio) = telegram.priority {
@@ -435,28 +463,34 @@ impl TelegramRecorder {
         out.push_str("#;Zeit;Dienst;Flags;Prio;Quelladresse;Quellname;Zieladresse;Zielname;Rout;Typ;DPT;Nutzdaten\n");
 
         for (idx, tlg) in self.buffer.iter().enumerate() {
-            let prio = tlg.priority.clone().unwrap_or_else(|| "Niedrig".to_string());
+            let prio = tlg.priority.as_deref().unwrap_or("Niedrig");
             let raw_hex = tlg.value_raw.iter().map(|b| format!("{:02X}", b)).collect::<Vec<_>>().join(" ");
+            let service = match classify_telegram_type(&tlg.telegram_type) {
+                Some("Write") => "GroupValue_Write",
+                Some("Read") => "GroupValue_Read",
+                Some("Response") => "GroupValue_Response",
+                _ => tlg.telegram_type.as_str(),
+            };
+            let payload_cell = if tlg.value_formatted.is_empty() {
+                raw_hex
+            } else {
+                format!("{} (${})", tlg.value_formatted, raw_hex)
+            };
             let line = format!(
                 "{};{};{};{};{};{};{};{};{};{};{};{};{}\n",
                 idx + 1,
-                tlg.timestamp,
-                match tlg.telegram_type.as_str() {
-                    "Write" => "GroupValue_Write",
-                    "Read" => "GroupValue_Read",
-                    "Response" => "GroupValue_Response",
-                    other => other,
-                },
+                sanitize_csv_field(&tlg.timestamp),
+                sanitize_csv_field(service),
                 "", // Flags
-                prio,
-                tlg.source,
+                sanitize_csv_field(prio),
+                sanitize_csv_field(&tlg.source),
                 "", // Quellname
-                tlg.destination,
+                sanitize_csv_field(&tlg.destination),
                 "", // Zielname
                 "6", // Routing counter default
                 "L_Data.ind",
-                tlg.dpt,
-                if tlg.value_formatted.is_empty() { raw_hex } else { format!("{} (${})", tlg.value_formatted, raw_hex) }
+                sanitize_csv_field(&tlg.dpt),
+                sanitize_csv_field(&payload_cell)
             );
             out.push_str(&line);
         }
@@ -663,5 +697,89 @@ mod tests {
 
         assert!(filter.matches(&matching_tlg));
         assert!(!filter.matches(&non_matching_tlg));
+    }
+
+    #[test]
+    fn test_recorder_live_counters_and_csv_export_classification() {
+        let mut recorder = TelegramRecorder::new(100);
+        let mk = |tt: &str| KnxTelegram {
+            id: Uuid::new_v4(),
+            timestamp: "12:00:00.000".to_string(),
+            source: "1.1.1".to_string(),
+            destination: "1/1/1".to_string(),
+            dpt: "1.001".to_string(),
+            value_raw: vec![1],
+            value_formatted: "EIN (1)".to_string(),
+            telegram_type: tt.to_string(),
+            priority: Some("Normal".to_string()),
+            is_repeat: Some(false),
+        };
+
+        recorder.record(mk("Write (LIVE)"));
+        recorder.record(mk("Read (LIVE)"));
+        recorder.record(mk("Response (LIVE)"));
+        recorder.record(mk("Write (Engine)"));
+        recorder.record(mk("Mgmt"));
+
+        let stats = recorder.get_statistics();
+        assert_eq!(stats.total_telegrams, 5);
+        assert_eq!(stats.write_count, 2);
+        assert_eq!(stats.read_count, 1);
+        assert_eq!(stats.response_count, 1);
+
+        let csv = recorder.export_csv();
+        assert!(csv.contains(";GroupValue_Write;"));
+        assert!(csv.contains(";GroupValue_Read;"));
+        assert!(csv.contains(";GroupValue_Response;"));
+    }
+
+    #[test]
+    fn test_export_csv_sanitizes_formula_injection_and_delimiters() {
+        let mut recorder = TelegramRecorder::new(100);
+        let formulas = [
+            "=cmd|'/C calc'!A0",
+            "+SUM(A1:A2)",
+            "-1+1",
+            "@SUM(1,1)",
+            "\t=1+1",
+            "\r=1+1",
+            "val;with;semicolons",
+            "val\"with\"quotes\nandnewline",
+        ];
+
+        for payload in formulas {
+            recorder.record(KnxTelegram {
+                id: Uuid::new_v4(),
+                timestamp: "12:00:00.000".to_string(),
+                source: "1.1.1".to_string(),
+                destination: "1/1/1".to_string(),
+                dpt: "16.001".to_string(),
+                value_raw: vec![0x41],
+                value_formatted: payload.to_string(),
+                telegram_type: "Write".to_string(),
+                priority: None,
+                is_repeat: None,
+            });
+        }
+
+        let csv = recorder.export_csv();
+        assert!(csv.contains(";'=cmd|'/C calc'!A0 ($41)\n"));
+        assert!(csv.contains(";'+SUM(A1:A2) ($41)\n"));
+        assert!(csv.contains(";'-1+1 ($41)\n"));
+        assert!(csv.contains(";'@SUM(1,1) ($41)\n"));
+        assert!(csv.contains(";\t") == false); // tab prefix neutralized with leading quote
+        assert!(csv.contains(";'\t=1+1 ($41)\n"));
+        assert!(csv.contains(";\"'\r=1+1 ($41)\"\n"));
+        assert!(csv.contains(";\"val;with;semicolons ($41)\"\n"));
+        assert!(csv.contains(";\"val\"\"with\"\"quotes\nandnewline ($41)\"\n"));
+    }
+
+    #[test]
+    fn test_classify_telegram_type_multibyte_utf8_no_panic() {
+        assert_eq!(classify_telegram_type("ÄÖÜß"), None);
+        assert_eq!(classify_telegram_type("€€"), None);
+        assert_eq!(classify_telegram_type("  write (LIVE) "), Some("Write"));
+        assert_eq!(classify_telegram_type("READ (LIVE)"), Some("Read"));
+        assert_eq!(classify_telegram_type("Response (LIVE)"), Some("Response"));
     }
 }

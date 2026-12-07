@@ -563,25 +563,38 @@ pub static STANDARD_DPTS: &[DptMeta] = &[
     },
 ];
 
-/// Normalizes any input DPT string (e.g. "DPST-7-5", "DPT-7", "7.005", "7") to standard format "7.005"
+/// Normalizes any input DPT string (e.g. "DPST-7-5", "DPST-1-5 DPST-1-6", "DPT-7", "7.5", "7.005", "7") to standard format "7.005"
 pub fn normalize_dpt(raw: &str) -> String {
-    let clean = raw.trim();
-    if clean.is_empty() {
+    // ETS IDREFS can contain whitespace-separated tokens (e.g. "DPST-1-5 DPST-1-6"); take the first valid token.
+    let first_token = raw.split_whitespace().next().unwrap_or("").trim();
+    if first_token.is_empty() {
         return "1.001".to_string();
     }
-    if let Some(rest) = clean.strip_prefix("DPST-") {
-        let parts: Vec<&str> = rest.split('-').collect();
-        if parts.len() >= 2 {
-            let main = parts[0].parse::<u32>().unwrap_or(1);
-            let sub = parts[1].parse::<u32>().unwrap_or(1);
+
+    let clean = if let Some(rest) = first_token.strip_prefix("DPST-") {
+        let mut parts = rest.split('-');
+        if let (Some(main_str), Some(sub_str)) = (parts.next(), parts.next()) {
+            if let (Ok(main), Ok(sub)) = (main_str.parse::<u32>(), sub_str.parse::<u32>()) {
+                return format!("{}.{:03}", main, sub);
+            }
+        }
+        first_token
+    } else if let Some(rest) = first_token.strip_prefix("DPT-") {
+        if !rest.contains('.') {
+            if let Ok(main) = rest.parse::<u32>() {
+                return format!("{}.001", main);
+            }
+            return "1.001".to_string();
+        }
+        rest
+    } else {
+        first_token
+    };
+
+    if let Some((main_str, sub_str)) = clean.split_once('.') {
+        if let (Ok(main), Ok(sub)) = (main_str.parse::<u32>(), sub_str.parse::<u32>()) {
             return format!("{}.{:03}", main, sub);
         }
-    } else if let Some(rest) = clean.strip_prefix("DPT-") {
-        let main = rest.parse::<u32>().unwrap_or(1);
-        return format!("{}.001", main);
-    }
-
-    if clean.contains('.') {
         clean.to_string()
     } else if let Ok(num) = clean.parse::<u32>() {
         format!("{}.001", num)
@@ -602,6 +615,37 @@ pub fn lookup_dpt(dpt: &str) -> Option<&'static DptMeta> {
     STANDARD_DPTS.iter().find(|d| d.id.starts_with(&format!("{}.", main_prefix)))
 }
 
+/// Returns the unit for an exact DPT ID without falling back to another subtype's unit.
+fn exact_dpt_unit(normalized_dpt: &str) -> &'static str {
+    STANDARD_DPTS
+        .iter()
+        .find(|d| d.id == normalized_dpt)
+        .map(|m| m.unit)
+        .unwrap_or("")
+}
+
+/// Parses a JSON value as a KNX DPT 1.xxx boolean (`true`/`1`/`"1"`/`"true"`/`"on"`/`"ein"`, etc.).
+pub fn parse_dpt1_bool(value: &serde_json::Value) -> Option<bool> {
+    match value {
+        serde_json::Value::Bool(b) => Some(*b),
+        serde_json::Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                Some(i != 0)
+            } else if let Some(u) = n.as_u64() {
+                Some(u != 0)
+            } else {
+                n.as_f64().map(|f| f != 0.0)
+            }
+        }
+        serde_json::Value::String(s) => match s.trim().to_lowercase().as_str() {
+            "1" | "true" | "on" | "ein" | "ja" | "yes" => Some(true),
+            "0" | "false" | "off" | "aus" | "nein" | "no" => Some(false),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Formats a raw KNX cEMI byte payload according to its DPT
 pub fn format_dpt_value(dpt: &str, payload: &[u8]) -> (String, String) {
     let norm = normalize_dpt(dpt);
@@ -620,6 +664,20 @@ pub fn format_dpt_value(dpt: &str, payload: &[u8]) -> (String, String) {
         return (norm, text);
     }
 
+    if norm.starts_with("3.") && !payload.is_empty() {
+        let raw = payload[0] & 0x0F;
+        let dir = (raw & 0x08) != 0;
+        let step = raw & 0x07;
+        let text = if step == 0 {
+            "Stop (Break)".to_string()
+        } else if norm == "3.008" {
+            format!("{} (Schritt {})", if dir { "Ab" } else { "Auf" }, step)
+        } else {
+            format!("{} (Schritt {})", if dir { "Heller" } else { "Dunkler" }, step)
+        };
+        return (norm, text);
+    }
+
     if norm.starts_with("5.") && !payload.is_empty() {
         let raw = payload[0];
         if norm == "5.001" {
@@ -633,9 +691,19 @@ pub fn format_dpt_value(dpt: &str, payload: &[u8]) -> (String, String) {
         }
     }
 
+    if norm.starts_with("6.") && !payload.is_empty() {
+        let val = payload[0] as i8;
+        let unit = exact_dpt_unit(&norm);
+        return if unit.is_empty() {
+            (norm, format!("{}", val))
+        } else {
+            (norm, format!("{} {}", val, unit))
+        };
+    }
+
     if norm.starts_with("7.") && payload.len() >= 2 {
         let val = u16::from_be_bytes([payload[0], payload[1]]);
-        let unit = lookup_dpt(&norm).map(|m| m.unit).unwrap_or("");
+        let unit = exact_dpt_unit(&norm);
         if unit.is_empty() {
             return (norm, format!("{}", val));
         } else {
@@ -645,7 +713,7 @@ pub fn format_dpt_value(dpt: &str, payload: &[u8]) -> (String, String) {
 
     if norm.starts_with("8.") && payload.len() >= 2 {
         let val = i16::from_be_bytes([payload[0], payload[1]]);
-        let unit = lookup_dpt(&norm).map(|m| m.unit).unwrap_or("");
+        let unit = exact_dpt_unit(&norm);
         if unit.is_empty() {
             return (norm, format!("{}", val));
         } else {
@@ -655,14 +723,50 @@ pub fn format_dpt_value(dpt: &str, payload: &[u8]) -> (String, String) {
 
     if norm.starts_with("9.") && payload.len() >= 2 {
         let temp = crate::knxnet_ip::decode_knx_float2([payload[0], payload[1]]);
-        let unit = lookup_dpt(&norm).map(|m| m.unit).unwrap_or("°C");
-        return (norm, format!("{:.1} {}", temp, unit));
+        if temp.is_nan() {
+            return (norm, "Ungültig".to_string());
+        }
+        let unit = exact_dpt_unit(&norm);
+        return if unit.is_empty() {
+            (norm, format!("{:.1}", temp))
+        } else {
+            (norm, format!("{:.1} {}", temp, unit))
+        };
+    }
+
+    if norm.starts_with("12.") && payload.len() >= 4 {
+        let val = u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]);
+        let unit = exact_dpt_unit(&norm);
+        return if unit.is_empty() {
+            (norm, format!("{}", val))
+        } else {
+            (norm, format!("{} {}", val, unit))
+        };
+    }
+
+    if norm.starts_with("13.") && payload.len() >= 4 {
+        let val = i32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]);
+        let unit = exact_dpt_unit(&norm);
+        return if unit.is_empty() {
+            (norm, format!("{}", val))
+        } else {
+            (norm, format!("{} {}", val, unit))
+        };
     }
 
     if norm.starts_with("14.") && payload.len() >= 4 {
         let val = f32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]);
-        let unit = lookup_dpt(&norm).map(|m| m.unit).unwrap_or("");
-        return (norm, format!("{:.2} {}", val, unit));
+        let unit = exact_dpt_unit(&norm);
+        return if unit.is_empty() {
+            (norm, format!("{:.2}", val))
+        } else {
+            (norm, format!("{:.2} {}", val, unit))
+        };
+    }
+
+    if norm.starts_with("17.") && !payload.is_empty() {
+        let scn = (payload[0] & 0x3F) + 1;
+        return (norm, format!("Szene {}", scn));
     }
 
     if norm.starts_with("18.") && !payload.is_empty() {
@@ -684,6 +788,14 @@ pub fn format_dpt_value(dpt: &str, payload: &[u8]) -> (String, String) {
         return (norm, text.to_string());
     }
 
+    if norm.starts_with("20.") && !payload.is_empty() {
+        return (norm, format!("{}", payload[0]));
+    }
+
+    if norm.starts_with("232.") && payload.len() >= 3 {
+        return (norm, format!("RGB({}, {}, {})", payload[0], payload[1], payload[2]));
+    }
+
     // Default hex representation
     let hex = payload.iter().map(|b| format!("{:02X}", b)).collect::<Vec<_>>().join(" ");
     (norm, hex)
@@ -693,11 +805,7 @@ pub fn format_dpt_value(dpt: &str, payload: &[u8]) -> (String, String) {
 pub fn format_dpt_json_value(dpt: &str, value: &serde_json::Value) -> String {
     let norm = normalize_dpt(dpt);
     if norm.starts_with("1.") {
-        let is_on = match value {
-            serde_json::Value::Bool(b) => *b,
-            serde_json::Value::Number(n) => n.as_i64().unwrap_or(0) != 0,
-            _ => false,
-        };
+        let is_on = parse_dpt1_bool(value).unwrap_or(false);
         if norm == "1.008" {
             if is_on { "Ab (1)".to_string() } else { "Auf (0)".to_string() }
         } else if norm == "1.010" {
@@ -716,9 +824,9 @@ pub fn format_dpt_json_value(dpt: &str, value: &serde_json::Value) -> String {
         } else {
             format!("{}", n.round() as i64)
         }
-    } else if norm.starts_with("7.") || norm.starts_with("8.") {
+    } else if norm.starts_with("6.") || norm.starts_with("7.") || norm.starts_with("8.") || norm.starts_with("12.") || norm.starts_with("13.") {
         let n = value.as_f64().unwrap_or(0.0);
-        let unit = lookup_dpt(&norm).map(|m| m.unit).unwrap_or("");
+        let unit = exact_dpt_unit(&norm);
         if unit.is_empty() {
             format!("{}", n.round() as i64)
         } else {
@@ -726,12 +834,18 @@ pub fn format_dpt_json_value(dpt: &str, value: &serde_json::Value) -> String {
         }
     } else if norm.starts_with("9.") || norm.starts_with("14.") {
         let n = value.as_f64().unwrap_or(0.0);
-        let unit = lookup_dpt(&norm).map(|m| m.unit).unwrap_or("");
+        if n.is_nan() {
+            return "Ungültig".to_string();
+        }
+        let unit = exact_dpt_unit(&norm);
         if unit.is_empty() {
             format!("{:.1}", n)
         } else {
             format!("{:.1} {}", n, unit)
         }
+    } else if norm.starts_with("17.") {
+        let n = value.as_u64().unwrap_or(0).min(63);
+        format!("Szene {} (DPT 17.001)", n + 1)
     } else if norm.starts_with("18.") {
         let n = value.as_u64().unwrap_or(1);
         format!("Szene {} (DPT 18.001)", n)
@@ -818,5 +932,74 @@ mod tests {
         assert!(are_dpts_compatible("", "1.001"));
         assert!(!are_dpts_compatible("1.001", "9.001"));
         assert!(!are_dpts_compatible("1.001", "5.001"));
+    }
+
+    #[test]
+    fn test_normalize_dpt_short_and_idrefs() {
+        assert_eq!(normalize_dpt("7.5"), "7.005");
+        assert_eq!(normalize_dpt("9.1"), "9.001");
+        assert_eq!(normalize_dpt("DPST-1-5 DPST-1-6"), "1.005");
+        assert_eq!(normalize_dpt("  DPST-7-5   DPT-1  "), "7.005");
+        assert_eq!(normalize_dpt("DPT-9"), "9.001");
+        assert_eq!(normalize_dpt("DPT-9.004"), "9.004");
+        assert_eq!(normalize_dpt("232.600"), "232.600");
+        assert_eq!(normalize_dpt(""), "1.001");
+    }
+
+    #[test]
+    fn test_format_dpt_value_extended_types_and_invalid_dpt9() {
+        // DPT 3.007 / 3.008
+        assert_eq!(format_dpt_value("3.007", &[0x09]), ("3.007".to_string(), "Heller (Schritt 1)".to_string()));
+        assert_eq!(format_dpt_value("3.007", &[0x03]), ("3.007".to_string(), "Dunkler (Schritt 3)".to_string()));
+        assert_eq!(format_dpt_value("3.007", &[0x00]), ("3.007".to_string(), "Stop (Break)".to_string()));
+        assert_eq!(format_dpt_value("3.008", &[0x0A]), ("3.008".to_string(), "Ab (Schritt 2)".to_string()));
+        assert_eq!(format_dpt_value("3.008", &[0x02]), ("3.008".to_string(), "Auf (Schritt 2)".to_string()));
+
+        // DPT 6.*
+        assert_eq!(format_dpt_value("6.001", &[0xF6]), ("6.001".to_string(), "-10 %".to_string()));
+        assert_eq!(format_dpt_value("6.010", &[0x7F]), ("6.010".to_string(), "127".to_string()));
+
+        // DPT 9.* invalid 0x7FFF & unknown subtype unit
+        assert_eq!(format_dpt_value("9.001", &[0x7F, 0xFF]), ("9.001".to_string(), "Ungültig".to_string()));
+        assert_eq!(format_dpt_value("9.024", &[0x7F, 0xFF]), ("9.024".to_string(), "Ungültig".to_string()));
+        let raw_21_5 = crate::knxnet_ip::encode_knx_float2(21.5);
+        assert_eq!(format_dpt_value("9.024", &raw_21_5), ("9.024".to_string(), "21.5".to_string()));
+
+        // DPT 12.* and 13.*
+        assert_eq!(format_dpt_value("12.001", &1000u32.to_be_bytes()), ("12.001".to_string(), "1000 Impulse".to_string()));
+        assert_eq!(format_dpt_value("13.010", &(-42i32).to_be_bytes()), ("13.010".to_string(), "-42 Wh".to_string()));
+        assert_eq!(format_dpt_value("13.999", &(-42i32).to_be_bytes()), ("13.999".to_string(), "-42".to_string()));
+
+        // DPT 17.001
+        assert_eq!(format_dpt_value("17.001", &[0x00]), ("17.001".to_string(), "Szene 1".to_string()));
+        assert_eq!(format_dpt_value("17.001", &[0x3F]), ("17.001".to_string(), "Szene 64".to_string()));
+
+        // DPT 232.600
+        assert_eq!(format_dpt_value("232.600", &[255, 128, 0]), ("232.600".to_string(), "RGB(255, 128, 0)".to_string()));
+    }
+
+    #[test]
+    fn test_format_dpt_json_value_bool_coercion() {
+        for val in [
+            serde_json::json!(true),
+            serde_json::json!(1),
+            serde_json::json!("1"),
+            serde_json::json!("true"),
+            serde_json::json!("on"),
+            serde_json::json!("ein"),
+            serde_json::json!("EIN"),
+        ] {
+            assert_eq!(format_dpt_json_value("1.001", &val), "EIN (1)");
+        }
+        for val in [
+            serde_json::json!(false),
+            serde_json::json!(0),
+            serde_json::json!("0"),
+            serde_json::json!("false"),
+            serde_json::json!("off"),
+            serde_json::json!("aus"),
+        ] {
+            assert_eq!(format_dpt_json_value("1.001", &val), "AUS (0)");
+        }
     }
 }

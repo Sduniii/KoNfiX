@@ -51,6 +51,12 @@ export interface Translations {
     unknown: string
     warning: string
     info: string
+    protocol: string
+    mask: string
+    noGasInProject: string
+    errStartFlashJob: string
+    showMoreParams: string
+    showLessParams: string
   }
   header: {
     brandingSub: string

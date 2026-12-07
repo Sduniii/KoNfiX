@@ -1,19 +1,13 @@
 import React, { useState, useMemo, useCallback } from 'react'
 import {
   Project,
-  Floor,
-  Room,
   FloorPlan,
   FloorPlanWidget,
   FloorPlanWidgetType,
-  FloorCadModel,
   KnxTelegram,
-  GroupAddress,
 } from '../../types/knx'
 import { CadCanvas, CadTool } from './CadCanvas'
 import {
-  Home,
-  Layers,
   Edit3,
   Eye,
   Grid3X3,
@@ -24,11 +18,7 @@ import {
   ArrowUpDown,
   Thermometer,
   Sliders,
-  Check,
   X,
-  Sparkles,
-  Info,
-  Compass,
   Building,
 } from 'lucide-react'
 import { useTranslation } from '../../i18n/I18nContext'

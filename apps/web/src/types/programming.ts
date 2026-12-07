@@ -88,11 +88,11 @@ export interface KnxDataSecureConfig {
 }
 
 export interface DeviceFlashedSnapshot {
-  flashed_at: string
   individual_address: string
-  assigned_gas: string[]
-  ko_ga_links: Record<number, string[]>
-  parameter_values: Record<string, string>
+  group_addresses: string[]
+  associations: [number, string][]
+  parameters: Record<string, string>
+  flashed_at: string
 }
 
 

@@ -2,10 +2,7 @@ import React, { useState, useEffect } from 'react'
 import {
   Shield,
   ShieldCheck,
-  ShieldAlert,
   Key,
-  Lock,
-  Unlock,
   RefreshCw,
   AlertTriangle,
   Info,
@@ -17,7 +14,11 @@ import {
 import { KnxDevice } from '../../types/knx'
 import { updateDeviceSecurity } from '../../services/api'
 import { KnxQrScanner } from './KnxQrScanner'
-import { KnxCertificateQrResult } from '../../utils/knxQrParser'
+import {
+  KnxCertificateQrResult,
+  formatFdsk,
+  isValidFdsk,
+} from '../../utils/knxQrParser'
 import { useTranslation } from '../../i18n'
 
 interface DeviceSecurityModalProps {
@@ -61,9 +62,11 @@ export const DeviceSecurityModal: React.FC<DeviceSecurityModalProps> = ({
 
   if (!isOpen || !device) return null
 
-  // FDSK validation helper: FDSK is either 32 hex chars or 36 chars with hyphens (e.g. 112233-445566-...)
-  const cleanFdsk = fdsk.replace(/[^0-9a-fA-F]/g, '')
-  const isValidFdskLength = cleanFdsk.length === 32
+  // FDSK validation helper: supports 32-hex OR 30-alnum (hyphenated or unhyphenated) FDSKs
+  const normalizedFdsk = fdsk.trim() ? formatFdsk(fdsk) : ''
+  const isValidFdskLength = isValidFdsk(normalizedFdsk)
+  const cleanAlnumCount = fdsk.replace(/[\s-]/g, '').length
+  const expectedFdskTarget = /^[0-9a-fA-F]+$/.test(fdsk.replace(/[\s-]/g, '')) && cleanAlnumCount > 30 ? 32 : 30
 
   const handleQrDetected = (result: KnxCertificateQrResult) => {
     if (result.serialNumber) {
@@ -90,7 +93,7 @@ export const DeviceSecurityModal: React.FC<DeviceSecurityModalProps> = ({
       await updateDeviceSecurity(device.id, {
         is_secure_enabled: isEnabled,
         serial_number: serialNumber.trim() ? serialNumber.trim() : null,
-        fdsk: fdsk.trim() ? fdsk.trim() : null,
+        fdsk: normalizedFdsk ? normalizedFdsk : null,
         generate_new_tool_key: generateNewToolKey,
       })
 
@@ -239,7 +242,7 @@ export const DeviceSecurityModal: React.FC<DeviceSecurityModalProps> = ({
                         <Check className="w-4 h-4 text-emerald-400" />
                       ) : (
                         <span className="text-[10px] font-mono text-amber-400">
-                          {cleanFdsk.length}/32
+                          {cleanAlnumCount}/{expectedFdskTarget}
                         </span>
                       )}
                     </div>

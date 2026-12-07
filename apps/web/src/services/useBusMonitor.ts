@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { KnxTelegram } from '../types/knx'
+import { getResolvedWsUrl } from './backendConfig'
+import { enqueueGaTelegram } from './liveBusStore'
 
 const MAX_TELEGRAMS = 250
 const MAX_TELEGRAMS_PER_GA = 5
 const BATCH_FLUSH_MS = 100
+const BASE_RECONNECT_MS = 1000
+const MAX_RECONNECT_MS = 30000
 const EMPTY_TELEGRAMS: readonly KnxTelegram[] = Object.freeze([])
 
 let telegramsState: KnxTelegram[] = []
@@ -13,6 +17,7 @@ let isPausedState = false
 
 let wsInstance: WebSocket | null = null
 let reconnectTimeoutId: number | null = null
+let reconnectAttempt = 0
 let flushTimeoutId: number | null = null
 let pendingBatch: KnxTelegram[] = []
 let activeConsumers = 0
@@ -84,23 +89,12 @@ function cleanupSocket() {
   }
 }
 
-function connectWebSocket() {
+async function connectWebSocket() {
   if (isDisposed || activeConsumers <= 0) return
   cleanupSocket()
 
-  const isTauriOrLocal =
-    typeof window !== 'undefined' &&
-    (window.location.protocol === 'file:' ||
-      window.location.protocol === 'tauri:' ||
-      window.location.hostname === 'tauri.localhost' ||
-      (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ !== undefined)
-  const protocol = isTauriOrLocal
-    ? 'ws:'
-    : window.location.protocol === 'https:'
-      ? 'wss:'
-      : 'ws:'
-  const host = isTauriOrLocal ? '127.0.0.1:8080' : window.location.host
-  const wsUrl = `${protocol}//${host}/ws/bus`
+  const wsUrl = await getResolvedWsUrl()
+  if (isDisposed || activeConsumers <= 0) return
 
   try {
     const ws = new WebSocket(wsUrl)
@@ -108,6 +102,7 @@ function connectWebSocket() {
 
     ws.onopen = () => {
       if (isDisposed || wsInstance !== ws) return
+      reconnectAttempt = 0
       isConnectedState = true
       notifyConnection()
     }
@@ -128,6 +123,7 @@ function connectWebSocket() {
         if (isPausedState) return
 
         const telegram: KnxTelegram = raw
+        enqueueGaTelegram(telegram)
         rawTelegramListeners.forEach((cb) => {
           try {
             cb(telegram)
@@ -151,10 +147,12 @@ function connectWebSocket() {
         notifyConnection()
       }
       if (!isDisposed && activeConsumers > 0 && reconnectTimeoutId === null) {
+        const delayMs = Math.min(MAX_RECONNECT_MS, BASE_RECONNECT_MS * 2 ** reconnectAttempt)
+        reconnectAttempt += 1
         reconnectTimeoutId = window.setTimeout(() => {
           reconnectTimeoutId = null
-          connectWebSocket()
-        }, 2000)
+          void connectWebSocket()
+        }, delayMs)
       }
     }
 
@@ -171,12 +169,13 @@ function retainConnection() {
   activeConsumers += 1
   isDisposed = false
   if (activeConsumers === 1 && !wsInstance && reconnectTimeoutId === null) {
-    connectWebSocket()
+    void connectWebSocket()
   }
   return () => {
     activeConsumers = Math.max(0, activeConsumers - 1)
     if (activeConsumers === 0) {
       isDisposed = true
+      reconnectAttempt = 0
       if (flushTimeoutId !== null) {
         clearTimeout(flushTimeoutId)
         flushTimeoutId = null

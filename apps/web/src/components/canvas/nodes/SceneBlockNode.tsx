@@ -1,6 +1,6 @@
 import React, { memo } from 'react'
 import { Handle, Position } from '@xyflow/react'
-import { Palette, Check, Trash2, Sliders, Play, VolumeX, Lightbulb } from 'lucide-react'
+import { Palette, Check, Trash2, Sliders, VolumeX } from 'lucide-react'
 import { FunctionBlock, GroupAddress, SceneDefinition, LightCircuit } from '../../../types/knx'
 import { useTranslation } from '../../../i18n'
 

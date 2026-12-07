@@ -1427,3 +1427,62 @@ fn dirs_or_home_konfix() -> PathBuf {
         PathBuf::from(".konfix")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_socket_addr_with_and_without_port() {
+        assert_eq!(
+            parse_socket_addr("192.168.1.120").unwrap(),
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 120)), 3671)
+        );
+        assert_eq!(
+            parse_socket_addr("127.0.0.1:4000").unwrap(),
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 4000)
+        );
+        assert!(parse_socket_addr("not-an-ip").is_err());
+    }
+
+    #[test]
+    fn test_logger_matches_filter() {
+        let log_none = Logger::new(PathBuf::from("/tmp/knx_sniffer_test.log"), None);
+        assert!(log_none.matches_filter("anything"));
+
+        let log_filtered = Logger::new(
+            PathBuf::from("/tmp/knx_sniffer_test.log"),
+            Some("1/1/10".to_string()),
+        );
+        assert!(log_filtered.matches_filter("GroupValue_Write -> 1/1/10"));
+        assert!(!log_filtered.matches_filter("GroupValue_Write -> 1/1/11"));
+    }
+
+    #[test]
+    fn test_build_search_and_description_responses() {
+        let ip = Ipv4Addr::new(192, 168, 1, 50);
+        let search = build_search_response(0x0202, ip, 3671);
+        assert_eq!(&search[0..4], &[0x06, 0x10, 0x02, 0x02]);
+        assert_eq!(&search[8..12], &[192, 168, 1, 50]);
+
+        let desc = build_description_response(ip);
+        assert_eq!(&desc[0..4], &[0x06, 0x10, 0x02, 0x04]);
+    }
+
+    #[test]
+    fn test_decode_cemi_and_device_management() {
+        // L_Data.ind (0x29) 1.1.1 -> 1/1/1 GroupValue_Write ON (0x81)
+        let cemi = [0x29, 0x00, 0xBC, 0xE0, 0x11, 0x01, 0x09, 0x01, 0x01, 0x00, 0x81];
+        let decoded = decode_cemi(&cemi);
+        assert!(decoded.contains("1.1.1") && decoded.contains("1/1/1"));
+
+        // Short cEMI must not panic
+        assert!(!decode_cemi(&[0x29, 0x00]).is_empty());
+
+        // M_PropRead.req (0xFC) for Device Descriptor / Serial or PID -> returns M_PropRead.con (0xFB)
+        let prop_read = [0xFC, 0x00, 0x00, 0x01, 0x0B, 0x10, 0x01];
+        let reply = handle_device_management_cemi(&prop_read, 0x11FC);
+        assert!(reply.is_some());
+        assert_eq!(reply.unwrap()[0], 0xFB);
+    }
+}

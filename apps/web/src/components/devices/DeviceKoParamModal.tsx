@@ -5,21 +5,12 @@ import {
   Sliders,
   Layers,
   Cpu,
-  Link,
-  Unlink,
   Check,
   Save,
   RotateCcw,
-  Sparkles,
-  ChevronDown,
-  Info,
-  Filter,
   Plus,
   Folder,
-  FolderOpen,
-  ChevronRight,
   SlidersHorizontal,
-  Settings,
   AlertCircle,
   Lock,
   ArrowUpRight,
@@ -39,6 +30,15 @@ import {
   DeviceChannel,
 } from '../../types/knx'
 import {
+  buildParamLookupMaps,
+  buildParamPageTree,
+  evaluateKoActive,
+  evaluateParamConditionStatus,
+  evaluateParamVisible,
+  findParamByRef,
+  ParamConditionStatus,
+} from './paramConditionUtils'
+import {
   linkKoToGroupAddress,
   updateDeviceParameters,
   updateDeviceChannel,
@@ -48,6 +48,7 @@ import {
 import { lookupDpt } from '../../utils/dptRegistry'
 import { ParameterInputField } from './ParameterInputField'
 import { useTranslation } from '../../i18n'
+import { useDialog } from '../ui/dialogContext'
 
 interface DeviceKoParamModalProps {
   isOpen: boolean
@@ -70,6 +71,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
   onUpdateDevice,
 }) => {
   const { t, locale } = useTranslation()
+  const dialog = useDialog()
   const [activeTab, setActiveTab] = useState<'kos' | 'parameters' | 'channels'>('kos')
   const [searchQuery, setSearchQuery] = useState('')
   const [koFilter, setKoFilter] = useState<'active' | 'all' | 'linked' | 'unlinked'>('active')
@@ -147,185 +149,33 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
   const channels = device?.channels ?? EMPTY_CHANNELS
   const allGas = project?.group_addresses ?? EMPTY_GAS
 
-  // Detailed status for parameter dependencies (hierarchical choose/when)
-  interface ParamConditionStatus {
-    isActive: boolean
-    ctrlParam?: DeviceParameter
-    ctrlParamName: string
-    requiredValuesText: string
-    targetPage?: string
-    targetParamId?: string
-  }
+  const { paramById, paramByName } = useMemo(() => buildParamLookupMaps(params), [params])
 
-  const { paramById, paramByName } = useMemo(() => {
-    const byId = new Map<string, DeviceParameter>()
-    const byName = new Map<string, DeviceParameter>()
-    for (const p of params) {
-      byId.set(p.id, p)
-      if (!byName.has(p.name)) {
-        byName.set(p.name, p)
-      }
-    }
-    return { paramById: byId, paramByName: byName }
-  }, [params])
+  const findParam = (refId: string): DeviceParameter | undefined =>
+    findParamByRef(params, paramById, paramByName, refId)
 
-  const findParam = (refId: string): DeviceParameter | undefined => {
-    return (
-      paramById.get(refId) ??
-      paramByName.get(refId) ??
-      params.find((p) => p.id.endsWith(refId))
-    )
-  }
+  const ctrlParamFallbackLabel = t('parameters.ctrlParamFallback')
 
-  const getParamConditionStatus = (p: DeviceParameter): ParamConditionStatus => {
-    if (!p.depends_on) {
-      return { isActive: true, ctrlParamName: '', requiredValuesText: '' }
-    }
+  const getParamConditionStatus = React.useCallback(
+    (p: DeviceParameter): ParamConditionStatus =>
+      evaluateParamConditionStatus(p, paramById, paramEdits, ctrlParamFallbackLabel),
+    [paramById, paramEdits, ctrlParamFallbackLabel],
+  )
 
-    // Check primary condition and all conditions in chain
-    const conditions =
-      p.depends_on.conditions && p.depends_on.conditions.length > 0
-        ? p.depends_on.conditions
-        : [{ param_id: p.depends_on.param_id, when_values: p.depends_on.when_values }]
+  const isKoActive = (ko: CommunicationObject): boolean =>
+    evaluateKoActive(ko, device, paramById, paramByName, paramEdits)
 
-    for (const cond of conditions) {
-      const ctrlParam = paramById.get(cond.param_id)
-      const currentVal =
-        paramEdits[cond.param_id] !== undefined
-          ? paramEdits[cond.param_id]
-          : ctrlParam?.value ?? ''
-
-      const isMatch = Array.isArray(cond.when_values) && cond.when_values.includes(currentVal)
-      if (!isMatch) {
-        let reqText = ''
-        if (ctrlParam) {
-          const matchedOptions = (ctrlParam.enum_options || [])
-            .filter((o) => cond.when_values.includes(o.value))
-            .map((o) => `"${o.text}"`)
-          if (matchedOptions.length > 0) {
-            reqText = matchedOptions.join(' oder ')
-          } else if (cond.when_values.length > 0) {
-            reqText = cond.when_values.map((v) => `"${v}"`).join(' / ')
-          }
-        } else {
-          reqText = cond.when_values.map((v) => `"${v}"`).join(' / ')
-        }
-
-        const ctrlName = ctrlParam?.text || ctrlParam?.name || t('parameters.ctrlParamFallback')
-        return {
-          isActive: false,
-          ctrlParam,
-          ctrlParamName: ctrlName,
-          requiredValuesText: reqText,
-          targetPage: ctrlParam?.page || undefined,
-          targetParamId: ctrlParam?.id || undefined,
-        }
-      }
-    }
-
-    return { isActive: true, ctrlParamName: '', requiredValuesText: '' }
-  }
-
-  // Check if a KO is active based on its depends_on conditions evaluated against paramEdits & params
-  const isKoActive = (ko: CommunicationObject): boolean => {
-    if (!ko.depends_on) {
-      if (device?.visible_ko_numbers && device.visible_ko_numbers.length > 0) {
-        return device.visible_ko_numbers.includes(ko.number)
-      }
-      return true
-    }
-
-    const conditions =
-      ko.depends_on.conditions && ko.depends_on.conditions.length > 0
-        ? ko.depends_on.conditions
-        : [{ param_id: ko.depends_on.param_id, when_values: ko.depends_on.when_values }]
-
-    for (const cond of conditions) {
-      const ctrlParam = paramById.get(cond.param_id) ?? paramByName.get(cond.param_id)
-      const currentVal =
-        paramEdits[cond.param_id] !== undefined
-          ? paramEdits[cond.param_id]
-          : ctrlParam?.value ?? ''
-
-      const isMatch = Array.isArray(cond.when_values) && cond.when_values.includes(currentVal)
-      if (!isMatch) {
-        return false
-      }
-    }
-    return true
-  }
-
-  const isParamVisible = (p: DeviceParameter): boolean => {
-    if (p.access === 'None') return false
-    const nameLower = p.name.toLowerCase()
-    const textLower = (p.text || '').toLowerCase()
-    if (nameLower.startsWith('dummy') || textLower.startsWith('dummy')) return false
-    // Hide technical internal parameter names that have no translation and contain underscores
-    if (!p.text || ((p.text === p.name || textLower.replace(/ /g, '_') === nameLower) && (p.name.includes('_') || p.name.startsWith('logic_') || p.name.startsWith('SetInvisible') || p.name.startsWith('GlobalSwitch') || p.name.startsWith('OM_') || p.name.startsWith('HWT')))) {
-      return false
-    }
-    return getParamConditionStatus(p).isActive
-  }
+  const isParamVisible = React.useCallback(
+    (p: DeviceParameter): boolean =>
+      evaluateParamVisible(p, paramById, paramEdits, ctrlParamFallbackLabel),
+    [paramById, paramEdits, ctrlParamFallbackLabel],
+  )
 
   // Build page tree from parameters
-  const pageTree = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        name: string
-        fullPath: string
-        children: Map<string, { name: string; fullPath: string; count: number; visibleCount: number }>
-        count: number
-        visibleCount: number
-      }
-    >()
-
-    params.forEach((p) => {
-      const pageList = p.pages && p.pages.length > 0 ? p.pages : (p.page ? [p.page] : [])
-      pageList.forEach((rawPage) => {
-        const parts = rawPage.split(' > ')
-        const rootName = parts[0]
-        const subName = parts.length > 1 ? parts.slice(1).join(' > ') : undefined
-
-        if (!map.has(rootName)) {
-          map.set(rootName, {
-            name: rootName,
-            fullPath: rootName,
-            children: new Map(),
-            count: 0,
-            visibleCount: 0,
-          })
-        }
-
-        const root = map.get(rootName)!
-        const visible = isParamVisible(p)
-
-        root.count++
-        if (visible) root.visibleCount++
-
-        if (subName) {
-          if (!root.children.has(subName)) {
-            root.children.set(subName, {
-              name: subName,
-              fullPath: rawPage,
-              count: 0,
-              visibleCount: 0,
-            })
-          }
-          const sub = root.children.get(subName)!
-          sub.count++
-          if (visible) sub.visibleCount++
-        }
-      })
-    })
-
-    return Array.from(map.values())
-      .filter((r) => showAllParams || r.visibleCount > 0)
-      .map((r) => ({
-        ...r,
-        children: Array.from(r.children.values()).filter((c) => showAllParams || c.visibleCount > 0),
-      }))
-  }, [params, paramEdits, showAllParams])
+  const pageTree = useMemo(
+    () => buildParamPageTree(params, isParamVisible, showAllParams),
+    [params, isParamVisible, showAllParams],
+  )
 
   // Automatically select the first visible page if current becomes invalid (ETS TrySelectFirst parity)
   React.useEffect(() => {
@@ -719,20 +569,20 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
       setTimeout(() => setSaveSuccess(false), 3000)
     } catch (e: any) {
       console.error('Failed to trigger programming job:', e)
-      alert(t('parameters.errStartFlash', { error: String(e?.message || e) }))
+      dialog.toast(t('parameters.errStartFlash', { error: String(e?.message || e) }), 'error')
     } finally {
       setIsSavingParams(false)
       setIsFlashing(false)
     }
   }
 
-  const handleClose = () => {
+  const handleClose = async () => {
     if (unsavedCount > 0) {
-      if (
-        window.confirm(
-          t('parameters.confirmUnsavedClose', { count: unsavedCount })
-        )
-      ) {
+      const ok = await dialog.confirm(
+        t('parameters.confirmUnsavedClose', { count: unsavedCount }),
+        { destructive: true }
+      )
+      if (ok) {
         const initial: Record<string, string> = {}
         device?.parameters?.forEach((p) => {
           initial[p.id] = p.value
@@ -838,7 +688,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                   )}
                   {liveResult.mask_version && (
                     <span className="font-mono text-[10px] text-slate-300 bg-slate-900/60 px-1.5 py-0.5 rounded border border-slate-700">
-                      Maske: {liveResult.mask_version}
+                      {t('common.mask')}: {liveResult.mask_version}
                     </span>
                   )}
                 </div>
@@ -1256,7 +1106,7 @@ export const DeviceKoParamModal: React.FC<DeviceKoParamModalProps> = ({
                                       <div className="max-h-48 overflow-y-auto space-y-1 pr-1">
                                         {allGas.length === 0 ? (
                                           <div className="text-[11px] text-slate-500 p-2 italic">
-                                            Keine Gruppenadressen im Projekt vorhanden.
+                                            {t('common.noGasInProject')}
                                           </div>
                                         ) : (
                                           allGas.map((ga) => {

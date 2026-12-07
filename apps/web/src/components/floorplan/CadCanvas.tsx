@@ -2,27 +2,15 @@ import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import {
   CadWall,
   CadOpening,
-  CadOpeningType,
   FloorCadModel,
   FloorPlanWidget,
   Position,
   KnxTelegram,
 } from '../../types/knx'
 import {
-  Lightbulb,
-  ArrowUpDown,
-  Thermometer,
-  Zap,
-  Sliders,
-  Plus,
-  Trash2,
   ZoomIn,
   ZoomOut,
   Maximize2,
-  Move,
-  CornerDownRight,
-  Shield,
-  Layers,
 } from 'lucide-react'
 import { useTranslation } from '../../i18n/I18nContext'
 
@@ -73,7 +61,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [selectedWallId, setSelectedWallId] = useState<string | null>(null)
   const [selectedOpeningId, setSelectedOpeningId] = useState<string | null>(null)
   const [selectedWidgetId, setSelectedWidgetId] = useState<string | null>(null)
-  const [isOrthoSnap, setIsOrthoSnap] = useState(true)
+  const [isOrthoSnap] = useState(true)
 
   // Cache live GA values from telegrams (index 0 is newest)
   const gaLiveValues = useMemo(() => {
@@ -413,9 +401,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
           {/* 1. RENDER WALLS */}
           {cadModel.walls.map((wall) => {
+            const lengthMeters = Math.hypot(wall.x2 - wall.x1, wall.y2 - wall.y1)
+            if (lengthMeters <= 0) return null
             const isSelected = selectedWallId === wall.id
             const polyPoints = getWallPolygon(wall)
-            const lengthMeters = Math.hypot(wall.x2 - wall.x1, wall.y2 - wall.y1)
             const midX = ((wall.x1 + wall.x2) / 2) * scale
             const midY = ((wall.y1 + wall.y2) / 2) * scale
 
@@ -473,11 +462,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             const dx = wall.x2 - wall.x1
             const dy = wall.y2 - wall.y1
             const wallLen = Math.hypot(dx, dy)
-            const ux = dx / wallLen
-            const uy = dy / wallLen
-            const nx = -uy
-            const ny = ux
+            if (wallLen <= 0) return null
 
+            const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI
             const posX = (wall.x1 + dx * opening.position) * scale
             const posY = (wall.y1 + dy * opening.position) * scale
             const widthPx = opening.width * scale
@@ -493,6 +480,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                   }
                 }}
                 className="cursor-pointer"
+                transform={`rotate(${angleDeg}, ${posX}, ${posY})`}
               >
                 {/* Wall Opening Cutout (Masks wall solid) */}
                 <rect
@@ -639,6 +627,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                   }
                   strokeWidth={isSelected ? 2.5 : 1.5}
                   className="transition-all shadow-md group-hover:scale-110"
+                  style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
                 />
 
                 {/* Embedded SVG Icons */}

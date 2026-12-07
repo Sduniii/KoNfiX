@@ -136,6 +136,7 @@ pub struct ProjectMetadata {
 #[derive(Clone)]
 pub struct StorageManager {
     settings: Arc<RwLock<StorageSettings>>,
+    bootstrap_settings_path: Option<PathBuf>,
 }
 
 impl Default for StorageManager {
@@ -145,9 +146,9 @@ impl Default for StorageManager {
 }
 
 impl StorageManager {
-    /// Initializes StorageManager, reads settings.json if exists or creates defaults
-    pub fn new() -> Self {
-        let base_dir = default_data_dir();
+    /// Initializes StorageManager from a base directory (`<base_dir>/settings.json`)
+    /// and sets `bootstrap_settings_path` so `data_dir` changes persist across restarts.
+    fn init_from_base_dir(base_dir: PathBuf) -> Self {
         let settings_file = base_dir.join("settings.json");
 
         let mut settings = if settings_file.exists() {
@@ -156,21 +157,33 @@ impl StorageManager {
                     Ok(s) => s,
                     Err(e) => {
                         warn!("Could not parse settings.json: {}. Using defaults.", e);
-                        StorageSettings::default()
+                        StorageSettings {
+                            data_dir: base_dir.to_string_lossy().to_string(),
+                            ..StorageSettings::default()
+                        }
                     }
                 },
                 Err(e) => {
                     warn!("Could not read settings.json: {}. Using defaults.", e);
-                    StorageSettings::default()
+                    StorageSettings {
+                        data_dir: base_dir.to_string_lossy().to_string(),
+                        ..StorageSettings::default()
+                    }
                 }
             }
         } else {
-            StorageSettings::default()
+            StorageSettings {
+                data_dir: base_dir.to_string_lossy().to_string(),
+                ..StorageSettings::default()
+            }
         };
+
+        let mut needs_persist = false;
 
         // Ensure settings.data_dir is populated
         if settings.data_dir.trim().is_empty() {
             settings.data_dir = base_dir.to_string_lossy().to_string();
+            needs_persist = true;
         }
 
         // Check environment variable for signing key if not present in settings
@@ -196,6 +209,7 @@ impl StorageManager {
             || settings.online_catalog_url.trim().is_empty()
         {
             settings.online_catalog_url = default_online_catalog_url();
+            needs_persist = true;
         }
 
         // Check environment variable for catalog URL if provided
@@ -208,20 +222,60 @@ impl StorageManager {
 
         let mgr = Self {
             settings: Arc::new(RwLock::new(settings)),
+            bootstrap_settings_path: Some(settings_file.clone()),
         };
 
         // Ensure directories exist
         if let Err(e) = mgr.ensure_dirs_sync() {
             error!("Failed to create Konfix storage directories: {}", e);
+        } else if needs_persist && settings_file.exists() {
+            if let Err(e) = mgr.persist_settings_sync() {
+                warn!("Konnte migrierte Einstellungen nicht gesammelt speichern: {}", e);
+            }
         }
 
         mgr
     }
 
+    /// Initializes StorageManager, reads settings.json if exists or creates defaults
+    pub fn new() -> Self {
+        Self::init_from_base_dir(default_data_dir())
+    }
+
+    /// Initializes an isolated StorageManager rooted at `dir` without touching
+    /// the global bootstrap settings file (`~/.konfix/settings.json`).
+    pub fn with_dir(dir: PathBuf) -> Result<Self, String> {
+        let dir_str = dir.to_string_lossy().to_string();
+        if dir_str.trim().is_empty() {
+            return Err("Verzeichnispfad darf nicht leer sein".to_string());
+        }
+        if dir.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+            return Err("Verzeichnispfad darf keine '..'-Traversal-Segmente enthalten".to_string());
+        }
+
+        let settings_file = dir.join("settings.json");
+        let mut settings = if settings_file.exists() {
+            match fs::read_to_string(&settings_file) {
+                Ok(content) => serde_json::from_str::<StorageSettings>(&content).unwrap_or_default(),
+                Err(_) => StorageSettings::default(),
+            }
+        } else {
+            StorageSettings::default()
+        };
+        settings.data_dir = dir_str;
+
+        let mgr = Self {
+            settings: Arc::new(RwLock::new(settings)),
+            bootstrap_settings_path: None,
+        };
+        mgr.ensure_dirs_sync()?;
+        Ok(mgr)
+    }
+
     /// Synchronously ensures data directories exist
     pub fn ensure_dirs_sync(&self) -> Result<(), String> {
         let data_dir = {
-            let s = self.settings.read().unwrap();
+            let s = self.settings.read().unwrap_or_else(|e| e.into_inner());
             PathBuf::from(&s.data_dir)
         };
 
@@ -234,7 +288,7 @@ impl StorageManager {
         // Save current settings.json if not present
         let settings_file = data_dir.join("settings.json");
         if !settings_file.exists() {
-            let s = self.settings.read().unwrap();
+            let s = self.settings.read().unwrap_or_else(|e| e.into_inner());
             if let Ok(json) = serde_json::to_string_pretty(&*s) {
                 let _ = fs::write(&settings_file, json);
             }
@@ -245,33 +299,54 @@ impl StorageManager {
 
     /// Synchronously gets current storage settings
     pub fn get_settings_sync(&self) -> StorageSettings {
-        self.settings.read().unwrap().clone()
+        self.settings.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Asynchronously gets current storage settings
     pub async fn get_settings(&self) -> StorageSettings {
-        self.settings.read().unwrap().clone()
+        self.settings.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// Persists settings to settings.json with restrictive permissions
-    pub async fn persist_settings(&self) -> Result<(), String> {
-        let s = self.settings.read().unwrap().clone();
-        let data_dir = PathBuf::from(&s.data_dir);
-        let settings_file = data_dir.join("settings.json");
-        let json = serde_json::to_string_pretty(&s).map_err(|e| e.to_string())?;
-        atomic_write(&settings_file, json.as_bytes()).map_err(|e| e.to_string())?;
+    fn write_settings_file(path: &Path, json: &str) -> Result<(), String> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        atomic_write(path, json.as_bytes()).map_err(|e| e.to_string())?;
 
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            if let Ok(metadata) = fs::metadata(&settings_file) {
+            if let Ok(metadata) = fs::metadata(path) {
                 let mut perms = metadata.permissions();
                 perms.set_mode(0o600);
-                let _ = fs::set_permissions(&settings_file, perms);
+                let _ = fs::set_permissions(path, perms);
             }
         }
 
         Ok(())
+    }
+
+    /// Synchronously persists settings to settings.json (and bootstrap_settings_path when configured)
+    pub fn persist_settings_sync(&self) -> Result<(), String> {
+        let s = self.settings.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let data_dir = PathBuf::from(&s.data_dir);
+        let settings_file = data_dir.join("settings.json");
+        let json = serde_json::to_string_pretty(&s).map_err(|e| e.to_string())?;
+
+        Self::write_settings_file(&settings_file, &json)?;
+
+        if let Some(ref bootstrap_path) = self.bootstrap_settings_path {
+            if bootstrap_path != &settings_file {
+                Self::write_settings_file(bootstrap_path, &json)?;
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Persists settings to settings.json (and bootstrap_settings_path when configured) with restrictive permissions
+    pub async fn persist_settings(&self) -> Result<(), String> {
+        self.persist_settings_sync()
     }
 
     /// Updates data directory and optionally migrates projects
@@ -308,7 +383,7 @@ impl StorageManager {
         fs::create_dir_all(new_path.join("catalog")).map_err(|e| e.to_string())?;
 
         let old_dir = {
-            let s = self.settings.read().unwrap();
+            let s = self.settings.read().unwrap_or_else(|e| e.into_inner());
             PathBuf::from(&s.data_dir)
         };
 
@@ -336,7 +411,7 @@ impl StorageManager {
         }
 
         {
-            let mut s = self.settings.write().unwrap();
+            let mut s = self.settings.write().unwrap_or_else(|e| e.into_inner());
             s.data_dir = new_path.to_string_lossy().to_string();
         }
 
@@ -356,7 +431,7 @@ impl StorageManager {
             }
         });
         {
-            let mut s = self.settings.write().unwrap();
+            let mut s = self.settings.write().unwrap_or_else(|e| e.into_inner());
             s.signing_key = clean;
         }
         self.persist_settings().await?;
@@ -370,7 +445,7 @@ impl StorageManager {
             return Err("Online-Katalog URL darf nicht leer sein".to_string());
         }
         {
-            let mut s = self.settings.write().unwrap();
+            let mut s = self.settings.write().unwrap_or_else(|e| e.into_inner());
             s.online_catalog_url = trimmed.to_string();
         }
         self.persist_settings().await?;
@@ -402,7 +477,7 @@ impl StorageManager {
     /// Lists all `.konfix` (and `.json`) projects in `<data_dir>/projects`
     pub async fn list_projects(&self) -> Result<Vec<ProjectMetadata>, String> {
         let data_dir = {
-            let s = self.settings.read().unwrap();
+            let s = self.settings.read().unwrap_or_else(|e| e.into_inner());
             PathBuf::from(&s.data_dir)
         };
         let projects_dir = data_dir.join("projects");
@@ -521,7 +596,7 @@ impl StorageManager {
     /// Saves the project to `<data_dir>/projects/<name>.konfix`
     pub async fn save_project(&self, project: &Project, custom_name: Option<&str>) -> Result<ProjectMetadata, String> {
         let data_dir = {
-            let s = self.settings.read().unwrap();
+            let s = self.settings.read().unwrap_or_else(|e| e.into_inner());
             PathBuf::from(&s.data_dir)
         };
         let projects_dir = data_dir.join("projects");
@@ -591,7 +666,7 @@ impl StorageManager {
 
         // Update active project name
         {
-            let mut s = self.settings.write().unwrap();
+            let mut s = self.settings.write().unwrap_or_else(|e| e.into_inner());
             s.active_project_name = Some(name.clone());
         }
         let _ = self.persist_settings().await;
@@ -615,7 +690,7 @@ impl StorageManager {
     /// Loads a project by name from `<data_dir>/projects/<name>.konfix`
     pub async fn load_project(&self, name: &str) -> Result<Project, String> {
         let data_dir = {
-            let s = self.settings.read().unwrap();
+            let s = self.settings.read().unwrap_or_else(|e| e.into_inner());
             PathBuf::from(&s.data_dir)
         };
         let projects_dir = data_dir.join("projects");
@@ -744,7 +819,7 @@ impl StorageManager {
 
         // Update active project
         {
-            let mut s = self.settings.write().unwrap();
+            let mut s = self.settings.write().unwrap_or_else(|e| e.into_inner());
             s.active_project_name = Some(safe_name);
         }
         let _ = self.persist_settings().await;
@@ -758,7 +833,7 @@ impl StorageManager {
     /// to `<data_dir>/projects/<name>.assets.zip`
     pub fn save_project_assets_sync(&self, project_name: &str, assets_zip_bytes: &[u8]) -> Result<(), String> {
         let data_dir = {
-            let s = self.settings.read().unwrap();
+            let s = self.settings.read().unwrap_or_else(|e| e.into_inner());
             PathBuf::from(&s.data_dir)
         };
         let projects_dir = data_dir.join("projects");
@@ -773,7 +848,7 @@ impl StorageManager {
     /// Loads project asset archive if exists (with case-insensitive and normalized fallback)
     pub fn load_project_assets_sync(&self, project_name: &str) -> Option<Vec<u8>> {
         let data_dir = {
-            let s = self.settings.read().unwrap();
+            let s = self.settings.read().unwrap_or_else(|e| e.into_inner());
             PathBuf::from(&s.data_dir)
         };
         let projects_dir = data_dir.join("projects");
@@ -852,7 +927,7 @@ impl StorageManager {
     /// Saves view state (active workspace, zoom, pan, active room)
     pub async fn save_view(&self, project_name: &str, view_data: serde_json::Value) -> Result<(), String> {
         let data_dir = {
-            let s = self.settings.read().unwrap();
+            let s = self.settings.read().unwrap_or_else(|e| e.into_inner());
             PathBuf::from(&s.data_dir)
         };
         let views_dir = data_dir.join("views");
@@ -869,7 +944,7 @@ impl StorageManager {
     /// Loads view state for a project
     pub async fn load_view(&self, project_name: &str) -> Option<serde_json::Value> {
         let data_dir = {
-            let s = self.settings.read().unwrap();
+            let s = self.settings.read().unwrap_or_else(|e| e.into_inner());
             PathBuf::from(&s.data_dir)
         };
         let views_dir = data_dir.join("views");
@@ -893,8 +968,7 @@ mod tests {
     #[tokio::test]
     async fn test_storage_lifecycle_save_load_list() {
         let tmp_path = std::env::temp_dir().join(format!("konfix_test_{}", uuid::Uuid::new_v4()));
-        let storage = StorageManager::new();
-        let _ = storage.update_data_dir(&tmp_path.to_string_lossy(), false).await;
+        let storage = StorageManager::with_dir(tmp_path.clone()).expect("with_dir");
 
         let demo = create_demo_project();
         let meta = storage.save_project(&demo, Some("TestVilla")).await.expect("save project");
@@ -932,8 +1006,7 @@ mod tests {
         }
 
         let tmp_path = std::env::temp_dir().join(format!("konfix_enrich_test_{}", uuid::Uuid::new_v4()));
-        let storage = StorageManager::new();
-        let _ = storage.update_data_dir(&tmp_path.to_string_lossy(), false).await;
+        let storage = StorageManager::with_dir(tmp_path.clone()).expect("with_dir");
 
         // Create a dummy device 1.1.11 without offsets
         let mut proj = create_demo_project();
@@ -1011,12 +1084,14 @@ mod tests {
 
     #[tokio::test]
     async fn test_update_data_dir_blocks_system_roots() {
-        let storage = StorageManager::new();
+        let tmp_path = std::env::temp_dir().join(format!("konfix_test_roots_{}", uuid::Uuid::new_v4()));
+        let storage = StorageManager::with_dir(tmp_path.clone()).expect("with_dir");
         assert!(storage.update_data_dir("/", false).await.is_err());
         assert!(storage.update_data_dir("/etc", false).await.is_err());
         assert!(storage.update_data_dir("/bin", false).await.is_err());
         assert!(storage.update_data_dir("/usr", false).await.is_err());
         assert!(storage.update_data_dir("", false).await.is_err());
+        let _ = fs::remove_dir_all(tmp_path);
     }
 
     #[tokio::test]
@@ -1030,6 +1105,7 @@ mod tests {
 
         let mgr = StorageManager {
             settings: std::sync::Arc::new(std::sync::RwLock::new(settings)),
+            bootstrap_settings_path: None,
         };
         mgr.ensure_dirs_sync().expect("ensure dirs");
         mgr.persist_settings().await.expect("persist settings");
@@ -1168,6 +1244,102 @@ mod tests {
         let sanitized = sanitize_project_name(&long_german).expect("Must sanitize UTF-8 cleanly");
         assert_eq!(sanitized.chars().count(), 100);
         assert!(sanitized.chars().all(|c| c == 'ä'));
+    }
+
+    #[tokio::test]
+    async fn test_data_dir_change_persists_to_bootstrap_settings_across_reload() {
+        let id = uuid::Uuid::new_v4();
+        let bootstrap_dir = std::env::temp_dir().join(format!("konfix_bootstrap_home_{}", id));
+        let new_data_dir = std::env::temp_dir().join(format!("konfix_custom_data_{}", id));
+
+        // Simulate StorageManager::new() rooted at isolated bootstrap_dir (never touching ~/.konfix)
+        let mgr = StorageManager::init_from_base_dir(bootstrap_dir.clone());
+        assert_eq!(mgr.get_settings().await.data_dir, bootstrap_dir.to_string_lossy());
+
+        // Change data_dir to new_data_dir
+        let updated = mgr
+            .update_data_dir(&new_data_dir.to_string_lossy(), false)
+            .await
+            .expect("update_data_dir should succeed");
+        assert_eq!(updated.data_dir, new_data_dir.to_string_lossy());
+
+        // Verify both bootstrap_dir/settings.json and new_data_dir/settings.json were updated
+        let bootstrap_settings_file = bootstrap_dir.join("settings.json");
+        let new_settings_file = new_data_dir.join("settings.json");
+        assert!(bootstrap_settings_file.exists());
+        assert!(new_settings_file.exists());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&bootstrap_settings_file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "bootstrap settings.json must have 0600 permissions");
+        }
+
+        // Reload from bootstrap_dir (simulating process restart)
+        let reloaded = StorageManager::init_from_base_dir(bootstrap_dir.clone());
+        assert_eq!(reloaded.get_settings().await.data_dir, new_data_dir.to_string_lossy());
+
+        let _ = fs::remove_dir_all(bootstrap_dir);
+        let _ = fs::remove_dir_all(new_data_dir);
+    }
+
+    #[tokio::test]
+    async fn test_poisoned_settings_lock_does_not_panic() {
+        let tmp_dir = std::env::temp_dir().join(format!("konfix_poison_test_{}", uuid::Uuid::new_v4()));
+        let mgr = StorageManager::with_dir(tmp_dir.clone()).expect("with_dir");
+
+        // Poison the RwLock intentionally in a panicking thread
+        let settings_arc = mgr.settings.clone();
+        let handle = std::thread::spawn(move || {
+            let _guard = settings_arc.write().unwrap();
+            panic!("intentional panic to poison lock");
+        });
+        assert!(handle.join().is_err());
+
+        // Subsequent sync/async reads and persist must recover cleanly instead of panicking
+        let sync_s = mgr.get_settings_sync();
+        assert_eq!(sync_s.data_dir, tmp_dir.to_string_lossy());
+        let async_s = mgr.get_settings().await;
+        assert_eq!(async_s.data_dir, tmp_dir.to_string_lossy());
+        mgr.persist_settings().await.expect("persist_settings recovers from poisoned lock");
+
+        let _ = fs::remove_dir_all(tmp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_synthetic_storage_migration_and_assets_isolated() {
+        let tmp_dir = std::env::temp_dir().join(format!("konfix_synth_storage_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp_dir).unwrap();
+        let settings_file = tmp_dir.join("settings.json");
+        fs::write(
+            &settings_file,
+            r#"{"data_dir":"","online_catalog_url":"https://konfix.sduni.de"}"#,
+        )
+        .unwrap();
+
+        // init_from_base_dir must batch-migrate empty data_dir + legacy catalog URL and persist once
+        let mgr = StorageManager::init_from_base_dir(tmp_dir.clone());
+        let s = mgr.get_settings().await;
+        assert_eq!(s.data_dir, tmp_dir.to_string_lossy());
+        assert_eq!(s.online_catalog_url, "https://db.konfix.sduni.de");
+
+        // Reload from disk to confirm batched migration was persisted
+        let reloaded_text = fs::read_to_string(&settings_file).unwrap();
+        let reloaded_json: StorageSettings = serde_json::from_str(&reloaded_text).unwrap();
+        assert_eq!(reloaded_json.online_catalog_url, "https://db.konfix.sduni.de");
+        assert_eq!(reloaded_json.data_dir, tmp_dir.to_string_lossy());
+
+        // Save & reload synthetic project + assets in isolated directory
+        let mut proj = create_demo_project();
+        proj.name = "SynthStorageTest".to_string();
+        mgr.save_project(&proj, Some("SynthStorageTest")).await.unwrap();
+        mgr.save_project_assets_sync("SynthStorageTest", b"PK\x03\x04dummy-assets").unwrap();
+        let loaded = mgr.load_project("SynthStorageTest").await.unwrap();
+        assert_eq!(loaded.name, "SynthStorageTest");
+        assert!(tmp_dir.join("projects/SynthStorageTest.assets.zip").is_file());
+
+        let _ = fs::remove_dir_all(tmp_dir);
     }
 }
 

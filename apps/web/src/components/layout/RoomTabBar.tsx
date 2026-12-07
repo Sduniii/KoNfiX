@@ -107,9 +107,6 @@ export const RoomTabBar: React.FC<RoomTabBarProps> = ({
     }
   }
 
-  // Count central / global blocks
-  const centralBlocksCount = blocks.filter((b) => !b.room_id).length
-
   return (
     <div
       onWheel={handleWheel}

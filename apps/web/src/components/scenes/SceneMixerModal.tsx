@@ -2,16 +2,10 @@ import React, { useState, useEffect } from 'react'
 import {
   X,
   Sliders,
-  Sparkles,
-  Sun,
-  Moon,
-  Tv,
-  Coffee,
   Check,
   Plus,
   Trash2,
   Play,
-  RotateCcw,
   Lightbulb,
   Clock,
   Save,
@@ -28,13 +22,6 @@ interface SceneMixerModalProps {
   onAction?: (pin: string, value: any) => void
   roomName?: string
 }
-
-const DEFAULT_CIRCUITS: LightCircuit[] = [
-  { id: 'c1', name: 'Decke Hauptlicht', type: 'dimmer', color: '#f59e0b' },
-  { id: 'c2', name: 'Wandleuchten', type: 'dimmer', color: '#ec4899' },
-  { id: 'c3', name: 'Indirekt / LED-Stripe', type: 'dimmer', color: '#8b5cf6' },
-  { id: 'c4', name: 'Esstisch / Pendel', type: 'dimmer', color: '#06b6d4' },
-]
 
 const DEFAULT_SCENES: SceneDefinition[] = [
   {

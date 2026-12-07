@@ -81,7 +81,7 @@ CARGO_TOML="${ROOT_DIR}/crates/knx-core/Cargo.toml"
 PACKAGE_JSON="${ROOT_DIR}/apps/web/package.json"
 TAURI_CARGO_TOML="${ROOT_DIR}/src-tauri/Cargo.toml"
 TAURI_CONF_JSON="${ROOT_DIR}/src-tauri/tauri.conf.json"
-SERVER_RS="${ROOT_DIR}/crates/knx-core/src/server.rs"
+SERVER_RS="${ROOT_DIR}/crates/knx-core/src/server/mod.rs"
 CHANGELOG_MD="${ROOT_DIR}/CHANGELOG.md"
 
 if [ ! -f "$CARGO_TOML" ]; then
@@ -137,7 +137,7 @@ echo "  1. Backend Core:       crates/knx-core/Cargo.toml"
 echo "  2. Desktop Crate:      src-tauri/Cargo.toml"
 echo "  3. Tauri Config:       src-tauri/tauri.conf.json"
 echo "  4. Backend Lockfile:   Cargo.lock"
-echo "  5. Server Unit-Test:   crates/knx-core/src/server.rs"
+echo "  5. Server Unit-Test:   crates/knx-core/src/server/mod.rs"
 echo "  6. Web Frontend:       apps/web/package.json"
 echo "  7. Dokumentation:      CHANGELOG.md"
 echo ""
@@ -164,7 +164,7 @@ fi
 echo "-> Aktualisiere apps/web/package.json..."
 sed -i "s/\"version\": \"$CURRENT_VERSION\"/\"version\": \"$NEW_VERSION\"/" "$PACKAGE_JSON"
 
-echo "-> Aktualisiere server.rs (test_version_endpoint)..."
+echo "-> Aktualisiere server/mod.rs (test_version_endpoint)..."
 sed -i "s/assert_eq!(res.0.version, \"$CURRENT_VERSION\")/assert_eq!(res.0.version, \"$NEW_VERSION\")/" "$SERVER_RS"
 
 echo "-> Synchronisiere Cargo.lock..."
@@ -205,7 +205,7 @@ if [ "$DO_COMMIT" = true ]; then
         src-tauri/tauri.conf.json \
         Cargo.lock \
         apps/web/package.json \
-        crates/knx-core/src/server.rs \
+        crates/knx-core/src/server/mod.rs \
         CHANGELOG.md
     
     COMMIT_MSG="chore(release): bump version to $NEW_VERSION

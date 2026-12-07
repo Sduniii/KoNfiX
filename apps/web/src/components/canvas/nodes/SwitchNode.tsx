@@ -51,7 +51,7 @@ export const SwitchNodeComponent: React.FC<SwitchNodeProps> = ({ data }) => {
           {t('nodes.switchNode.keysAndOutputsTitle')}
         </div>
 
-        {channels.map((ch, idx) => (
+        {channels.map((ch) => (
           <div
             key={ch.id}
             className="p-2 rounded-lg border border-slate-800 bg-slate-900/90 flex items-center justify-between relative group hover:border-sky-500/50 transition-colors"

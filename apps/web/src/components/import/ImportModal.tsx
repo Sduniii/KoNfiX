@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { DetectedImportFile, ImportSummary } from '../../types/knx'
 import { fetchLocalImportFiles, importEtsCsv, importKnxproj } from '../../services/api'
+import { fileToBase64 } from '../../services/backendConfig'
 import { useTranslation } from '../../i18n/I18nContext'
 
 interface ImportModalProps {
@@ -98,13 +99,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
             projectName: projectName.trim() || uploadedFile.name.replace(/\.[^/.]+$/, ''),
           })
         } else if (ext === 'knxproj') {
-          const arrayBuffer = await uploadedFile.arrayBuffer()
-          const bytes = new Uint8Array(arrayBuffer)
-          let binary = ''
-          for (let i = 0; i < bytes.byteLength; i++) {
-            binary += String.fromCharCode(bytes[i])
-          }
-          const base64 = btoa(binary)
+          const base64 = await fileToBase64(uploadedFile)
 
           result = await importKnxproj({
             contentBase64: base64,

@@ -26,7 +26,6 @@ import {
   SelectiveMergeRequest,
   MergeSummary,
   TopologyHealthReport,
-  OnlineCatalogDevice,
   OnlineCatalogSearchResponse,
 } from '../types/knx'
 import {
@@ -37,7 +36,6 @@ import {
   AddAreaRequest,
   AddLineRequest,
   UpdateLineRequest,
-  MoveDeviceRequest,
 } from '../types/topology'
 import {
   ProgrammingJob,
@@ -52,14 +50,16 @@ import {
   ProjectViewState,
 } from '../types/storage'
 
-const isTauriOrLocal =
-  typeof window !== 'undefined' &&
-  (window.location.protocol === 'file:' ||
-    window.location.protocol === 'tauri:' ||
-    window.location.hostname === 'tauri.localhost' ||
-    (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ !== undefined)
+import {
+  getApiBase,
+  getResolvedApiBase,
+  downloadViaFetch,
+} from './backendConfig'
 
-const API_BASE = isTauriOrLocal ? 'http://127.0.0.1:8080/api' : '/api'
+async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  const base = await getResolvedApiBase()
+  return fetch(`${base}${path}`, init)
+}
 
 export interface AppVersionInfo {
   version: string
@@ -67,7 +67,7 @@ export interface AppVersionInfo {
 }
 
 export async function fetchAppVersion(): Promise<AppVersionInfo> {
-  const res = await fetch(`${API_BASE}/version`)
+  const res = await apiFetch(`/version`)
   if (!res.ok) {
     throw new Error(`Failed to load version: ${res.statusText}`)
   }
@@ -75,7 +75,7 @@ export async function fetchAppVersion(): Promise<AppVersionInfo> {
 }
 
 export async function fetchProject(): Promise<Project> {
-  const res = await fetch(`${API_BASE}/project`)
+  const res = await apiFetch(`/project`)
   if (!res.ok) {
     throw new Error(`Failed to load project: ${res.statusText}`)
   }
@@ -83,7 +83,7 @@ export async function fetchProject(): Promise<Project> {
 }
 
 export async function updateProject(project: Project): Promise<Project> {
-  const res = await fetch(`${API_BASE}/project`, {
+  const res = await apiFetch(`/project`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(project),
@@ -100,7 +100,7 @@ export async function updateDevicePosition(
   roomId?: string | null,
   visibleKoNumbers?: number[]
 ): Promise<KnxDevice> {
-  const res = await fetch(`${API_BASE}/devices/${deviceId}/position`, {
+  const res = await apiFetch(`/devices/${deviceId}/position`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -132,7 +132,7 @@ export interface AutoRouteSlimResponse {
 export async function patchNodePositions(
   positions: { id: string; x: number; y: number }[]
 ): Promise<{ ok: boolean; updated: number }> {
-  const res = await fetch(`${API_BASE}/project/positions`, {
+  const res = await apiFetch(`/project/positions`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ positions }),
@@ -146,7 +146,7 @@ export async function patchNodePositions(
 export async function addProjectBlock(
   block: FunctionBlock
 ): Promise<{ block: FunctionBlock; group_addresses: GroupAddress[] }> {
-  const res = await fetch(`${API_BASE}/project/blocks`, {
+  const res = await apiFetch(`/project/blocks`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(block),
@@ -158,7 +158,7 @@ export async function addProjectBlock(
 }
 
 export async function triggerAutoRoute(): Promise<AutoRouteSlimResponse> {
-  const res = await fetch(`${API_BASE}/project/auto-route?slim=1`, {
+  const res = await apiFetch(`/project/auto-route?slim=1`, {
     method: 'POST',
   })
   if (!res.ok) {
@@ -172,7 +172,7 @@ export async function simulateAction(
   pin: string,
   value: any
 ): Promise<KnxTelegram[]> {
-  const res = await fetch(`${API_BASE}/simulate/action`, {
+  const res = await apiFetch(`/simulate/action`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -187,31 +187,29 @@ export async function simulateAction(
   return res.json()
 }
 
-export function downloadEtsCsv() {
-  window.open(`${API_BASE}/project/export/ets-csv`, '_blank')
+export async function downloadEtsCsv(): Promise<void> {
+  const base = await getResolvedApiBase()
+  await downloadViaFetch(`${base}/project/export/ets-csv`, 'ets_group_addresses.csv')
 }
 
-export function downloadEtsXml() {
-  window.open(`${API_BASE}/project/export/ets-xml`, '_blank')
+export async function downloadEtsXml(): Promise<void> {
+  const base = await getResolvedApiBase()
+  await downloadViaFetch(`${base}/project/export/ets-xml`, 'ets_group_addresses.xml')
 }
 
 export async function downloadKnxproj(options?: {
   password?: string
   signing_key?: string
 }): Promise<void> {
+  const base = await getResolvedApiBase()
   const pwd = options?.password?.trim()
   const signingKey = options?.signing_key?.trim()
   if (!pwd && !signingKey) {
-    const link = document.createElement('a')
-    link.href = `${API_BASE}/project/export/knxproj`
-    link.download = ''
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
+    await downloadViaFetch(`${base}/project/export/knxproj`, 'knx_project.knxproj')
     return
   }
 
-  const res = await fetch(`${API_BASE}/project/export/knxproj`, {
+  await downloadViaFetch(`${base}/project/export/knxproj`, 'knx_project.knxproj', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -219,34 +217,10 @@ export async function downloadKnxproj(options?: {
       signing_key: signingKey || undefined,
     }),
   })
-
-  if (!res.ok) {
-    const errText = await res.text()
-    throw new Error(errText || `Export fehlgeschlagen (${res.status})`)
-  }
-
-  const blob = await res.blob()
-  const contentDisposition = res.headers.get('Content-Disposition')
-  let filename = 'knx_project.knxproj'
-  if (contentDisposition) {
-    const match = contentDisposition.match(/filename="?([^";]+)"?/)
-    if (match && match[1]) {
-      filename = match[1]
-    }
-  }
-
-  const url = window.URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-  window.URL.revokeObjectURL(url)
 }
 
 export async function discoverGateways(): Promise<DiscoveredGateway[]> {
-  const res = await fetch(`${API_BASE}/knx/discover`)
+  const res = await apiFetch(`/knx/discover`)
   if (!res.ok) {
     throw new Error(`Gateway discovery failed: ${res.statusText}`)
   }
@@ -258,7 +232,7 @@ export async function connectGateway(
   port: number = 3671,
   secure?: KnxSecureCredentials | null
 ): Promise<{ success: boolean; message?: string }> {
-  const res = await fetch(`${API_BASE}/knx/connect`, {
+  const res = await apiFetch(`/knx/connect`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ip, port, secure }),
@@ -271,7 +245,7 @@ export async function connectGateway(
 }
 
 export async function disconnectGateway(): Promise<{ success: boolean }> {
-  const res = await fetch(`${API_BASE}/knx/disconnect`, {
+  const res = await apiFetch(`/knx/disconnect`, {
     method: 'POST',
   })
   if (!res.ok) {
@@ -281,7 +255,7 @@ export async function disconnectGateway(): Promise<{ success: boolean }> {
 }
 
 export async function getGatewayStatus(): Promise<GatewayConnectionStatus> {
-  const res = await fetch(`${API_BASE}/knx/status`)
+  const res = await apiFetch(`/knx/status`)
   if (!res.ok) {
     throw new Error(`Status query failed: ${res.statusText}`)
   }
@@ -289,7 +263,7 @@ export async function getGatewayStatus(): Promise<GatewayConnectionStatus> {
 }
 
 export async function fetchLocalKeyrings(): Promise<string[]> {
-  const res = await fetch(`${API_BASE}/knx/keyring/local-files`)
+  const res = await apiFetch(`/knx/keyring/local-files`)
   if (!res.ok) {
     return []
   }
@@ -301,7 +275,7 @@ export async function decryptKeyring(options: {
   content?: string
   password: string
 }): Promise<DecryptedKeyring> {
-  const res = await fetch(`${API_BASE}/knx/keyring/decrypt`, {
+  const res = await apiFetch(`/knx/keyring/decrypt`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -325,7 +299,7 @@ export async function connectKeyring(options: {
   password: string
   userId?: number
 }): Promise<{ success: boolean; message: string; tunnel_used: number; project: string }> {
-  const res = await fetch(`${API_BASE}/knx/connect-keyring`, {
+  const res = await apiFetch(`/knx/connect-keyring`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -345,7 +319,7 @@ export async function connectKeyring(options: {
 }
 
 export async function fetchLocalImportFiles(): Promise<DetectedImportFile[]> {
-  const res = await fetch(`${API_BASE}/knx/import/local-files`)
+  const res = await apiFetch(`/knx/import/local-files`)
   if (!res.ok) {
     return []
   }
@@ -357,7 +331,7 @@ export async function importEtsCsv(options: {
   content?: string
   projectName?: string
 }): Promise<ImportSummary> {
-  const res = await fetch(`${API_BASE}/knx/import/csv`, {
+  const res = await apiFetch(`/knx/import/csv`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -379,7 +353,7 @@ export async function importKnxproj(options: {
   password?: string
   projectName?: string
 }): Promise<ImportSummary> {
-  const res = await fetch(`${API_BASE}/knx/import/knxproj`, {
+  const res = await apiFetch(`/knx/import/knxproj`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -401,7 +375,7 @@ export async function sendKnxTelegram(
   dpt: string,
   value: any
 ): Promise<{ success: boolean; telegram: KnxTelegram }> {
-  const res = await fetch(`${API_BASE}/knx/send`, {
+  const res = await apiFetch(`/knx/send`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -422,7 +396,7 @@ export async function sendKnxTelegram(
 // ==========================================
 
 export async function getDiagnosticsResults(): Promise<ScannedAddressInfo[]> {
-  const res = await fetch(`${API_BASE}/diagnostics/results`)
+  const res = await apiFetch(`/diagnostics/results`)
   if (!res.ok) {
     throw new Error(`Failed to load scan results: ${res.statusText}`)
   }
@@ -430,7 +404,7 @@ export async function getDiagnosticsResults(): Promise<ScannedAddressInfo[]> {
 }
 
 export async function getDiagnosticsProgress(): Promise<LineScanProgress> {
-  const res = await fetch(`${API_BASE}/diagnostics/progress`)
+  const res = await apiFetch(`/diagnostics/progress`)
   if (!res.ok) {
     throw new Error(`Failed to load scan progress: ${res.statusText}`)
   }
@@ -442,7 +416,7 @@ export async function startLineScan(
   start: number = 1,
   end: number = 255
 ): Promise<{ success: boolean; message: string }> {
-  const res = await fetch(`${API_BASE}/diagnostics/scan/start`, {
+  const res = await apiFetch(`/diagnostics/scan/start`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ line, start, end }),
@@ -455,7 +429,7 @@ export async function startLineScan(
 }
 
 export async function stopLineScan(): Promise<{ success: boolean; message: string }> {
-  const res = await fetch(`${API_BASE}/diagnostics/scan/stop`, {
+  const res = await apiFetch(`/diagnostics/scan/stop`, {
     method: 'POST',
   })
   if (!res.ok) {
@@ -467,7 +441,7 @@ export async function stopLineScan(): Promise<{ success: boolean; message: strin
 export async function scanProgrammingMode(
   timeoutMs: number = 1500
 ): Promise<DeviceProgModeInfo[]> {
-  const res = await fetch(`${API_BASE}/diagnostics/prog-mode/scan`, {
+  const res = await apiFetch(`/diagnostics/prog-mode/scan`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ timeout_ms: timeoutMs }),
@@ -480,7 +454,7 @@ export async function scanProgrammingMode(
 }
 
 export async function getProgrammingModeDevices(): Promise<DeviceProgModeInfo[]> {
-  const res = await fetch(`${API_BASE}/diagnostics/prog-mode/devices`)
+  const res = await apiFetch(`/diagnostics/prog-mode/devices`)
   if (!res.ok) {
     throw new Error(`Failed to load programming mode devices: ${res.statusText}`)
   }
@@ -488,7 +462,7 @@ export async function getProgrammingModeDevices(): Promise<DeviceProgModeInfo[]>
 }
 
 export async function queryDeviceInfo(address: string): Promise<DeviceDetailedInfo> {
-  const res = await fetch(`${API_BASE}/diagnostics/device-info`, {
+  const res = await apiFetch(`/diagnostics/device-info`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ address }),
@@ -504,7 +478,7 @@ export async function programIndividualAddress(
   targetAddress: string,
   deviceId?: string
 ): Promise<ProgramAddressResult> {
-  const res = await fetch(`${API_BASE}/diagnostics/program-address`, {
+  const res = await apiFetch(`/diagnostics/program-address`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ target_address: targetAddress, device_id: deviceId }),
@@ -517,7 +491,7 @@ export async function programIndividualAddress(
 }
 
 export async function fetchCatalogProducts(): Promise<CatalogProductSummary[]> {
-  const res = await fetch(`${API_BASE}/catalog/products`)
+  const res = await apiFetch(`/catalog/products`)
   if (!res.ok) {
     throw new Error(`Katalog konnte nicht geladen werden: ${res.statusText}`)
   }
@@ -525,7 +499,7 @@ export async function fetchCatalogProducts(): Promise<CatalogProductSummary[]> {
 }
 
 export async function fetchCatalogProduct(id: string): Promise<CatalogProduct> {
-  const res = await fetch(`${API_BASE}/catalog/products/${encodeURIComponent(id)}`)
+  const res = await apiFetch(`/catalog/products/${encodeURIComponent(id)}`)
   if (!res.ok) {
     throw new Error(`Produktdetails konnten nicht geladen werden: ${res.statusText}`)
   }
@@ -536,7 +510,7 @@ export async function importKnxprodFile(
   filePath?: string,
   dataBase64?: string
 ): Promise<CatalogProductSummary[]> {
-  const res = await fetch(`${API_BASE}/catalog/import-knxprod`, {
+  const res = await apiFetch(`/catalog/import-knxprod`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ file_path: filePath, data_base64: dataBase64 }),
@@ -554,7 +528,7 @@ export async function importYamlFile(file: File): Promise<CatalogProductSummary>
 }
 
 export async function importYamlText(yamlText: string): Promise<CatalogProductSummary> {
-  const res = await fetch(`${API_BASE}/catalog/import-yaml`, {
+  const res = await apiFetch(`/catalog/import-yaml`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ yaml_text: yamlText }),
@@ -579,7 +553,7 @@ export async function searchOnlineCatalog(
     params.set('q', query.trim())
   }
 
-  const res = await fetch(`${API_BASE}/catalog/online/search?${params.toString()}`)
+  const res = await apiFetch(`/catalog/online/search?${params.toString()}`)
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }))
     throw new Error(err.error || `Online-Katalog Abfrage fehlgeschlagen: ${res.statusText}`)
@@ -588,7 +562,7 @@ export async function searchOnlineCatalog(
 }
 
 export async function importOnlineDevice(orderNumber: string): Promise<CatalogProduct> {
-  const res = await fetch(`${API_BASE}/catalog/online/import`, {
+  const res = await apiFetch(`/catalog/online/import`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ order_number: orderNumber }),
@@ -608,7 +582,7 @@ export interface DownloadDefaultCatalogResponse {
 }
 
 export async function downloadDefaultCatalog(): Promise<DownloadDefaultCatalogResponse> {
-  const res = await fetch(`${API_BASE}/catalog/download-default`, {
+  const res = await apiFetch(`/catalog/download-default`, {
     method: 'POST',
   })
   if (!res.ok) {
@@ -626,7 +600,7 @@ export interface SyncProjectCatalogResponse {
 }
 
 export async function syncProjectWithCatalog(): Promise<SyncProjectCatalogResponse> {
-  const res = await fetch(`${API_BASE}/catalog/sync-project`, {
+  const res = await apiFetch(`/catalog/sync-project`, {
     method: 'POST',
   })
   if (!res.ok) {
@@ -642,7 +616,7 @@ export async function createDeviceFromProduct(
   customName?: string,
   roomId?: string
 ): Promise<KnxDevice> {
-  const res = await fetch(`${API_BASE}/catalog/create-device`, {
+  const res = await apiFetch(`/catalog/create-device`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -666,7 +640,7 @@ export async function linkKoToGroupAddress(
   groupAddress?: string,
   unlink: boolean = false
 ): Promise<KnxDevice> {
-  const res = await fetch(`${API_BASE}/devices/${deviceId}/kos/${koNumber}/link-ga`, {
+  const res = await apiFetch(`/devices/${deviceId}/kos/${koNumber}/link-ga`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -686,7 +660,7 @@ export async function updateDeviceParameters(
   deviceId: string,
   parameters: { id: string; value: string }[]
 ): Promise<KnxDevice> {
-  const res = await fetch(`${API_BASE}/devices/${deviceId}/parameters`, {
+  const res = await apiFetch(`/devices/${deviceId}/parameters`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ parameters }),
@@ -707,7 +681,7 @@ export async function updateDeviceChannel(
     position?: { x: number; y: number } | null
   }
 ): Promise<KnxDevice> {
-  const res = await fetch(`${API_BASE}/devices/${deviceId}/channels/${channelId}`, {
+  const res = await apiFetch(`/devices/${deviceId}/channels/${channelId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -737,7 +711,7 @@ export async function connectPins(
   toPin: string,
   connectionId?: string
 ): Promise<ConnectPinsResponse> {
-  const res = await fetch(`${API_BASE}/wiring/connect?slim=1`, {
+  const res = await apiFetch(`/wiring/connect?slim=1`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -756,7 +730,7 @@ export async function connectPins(
 }
 
 export async function disconnectPins(connectionId: string): Promise<{ success: boolean; connection_id?: string; project?: Project }> {
-  const res = await fetch(`${API_BASE}/wiring/disconnect`, {
+  const res = await apiFetch(`/wiring/disconnect`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ connection_id: connectionId }),
@@ -769,7 +743,7 @@ export async function disconnectPins(connectionId: string): Promise<{ success: b
 }
 
 export async function disconnectPinsBatch(connectionIds: string[]): Promise<{ success: boolean; removed_count: number }> {
-  const res = await fetch(`${API_BASE}/wiring/disconnect-batch`, {
+  const res = await apiFetch(`/wiring/disconnect-batch`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ connection_ids: connectionIds }),
@@ -786,7 +760,7 @@ export async function disconnectPinsBatch(connectionIds: string[]): Promise<{ su
 // ----------------------------------------------------------------------------
 
 export async function fetchTopology(): Promise<TopologyResponse> {
-  const res = await fetch(`${API_BASE}/topology`)
+  const res = await apiFetch(`/topology`)
   if (!res.ok) {
     throw new Error(`Fehler beim Laden der Topologie: ${res.statusText}`)
   }
@@ -794,7 +768,7 @@ export async function fetchTopology(): Promise<TopologyResponse> {
 }
 
 export async function addArea(req: AddAreaRequest): Promise<{ topology: ProjectTopology }> {
-  const res = await fetch(`${API_BASE}/topology/areas`, {
+  const res = await apiFetch(`/topology/areas`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(req),
@@ -807,7 +781,7 @@ export async function addArea(req: AddAreaRequest): Promise<{ topology: ProjectT
 }
 
 export async function addLine(req: AddLineRequest): Promise<{ topology: ProjectTopology }> {
-  const res = await fetch(`${API_BASE}/topology/lines`, {
+  const res = await apiFetch(`/topology/lines`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(req),
@@ -820,7 +794,7 @@ export async function addLine(req: AddLineRequest): Promise<{ topology: ProjectT
 }
 
 export async function updateLine(lineId: string, req: UpdateLineRequest): Promise<{ topology: ProjectTopology }> {
-  const res = await fetch(`${API_BASE}/topology/lines/${lineId}`, {
+  const res = await apiFetch(`/topology/lines/${lineId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(req),
@@ -833,7 +807,7 @@ export async function updateLine(lineId: string, req: UpdateLineRequest): Promis
 }
 
 export async function deleteLine(lineId: string): Promise<{ topology: ProjectTopology }> {
-  const res = await fetch(`${API_BASE}/topology/lines/${lineId}`, {
+  const res = await apiFetch(`/topology/lines/${lineId}`, {
     method: 'DELETE',
   })
   if (!res.ok) {
@@ -844,7 +818,7 @@ export async function deleteLine(lineId: string): Promise<{ topology: ProjectTop
 }
 
 export async function fetchLineFilterTable(lineId: string): Promise<FilterTableSummary> {
-  const res = await fetch(`${API_BASE}/topology/lines/${lineId}/filter-table`)
+  const res = await apiFetch(`/topology/lines/${lineId}/filter-table`)
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }))
     throw new Error(err.error || `Fehler beim Berechnen der Filtertabelle: ${res.statusText}`)
@@ -856,7 +830,7 @@ export async function moveDeviceToLine(
   deviceId: string,
   targetLineAddress: string
 ): Promise<{ success: boolean; new_address: string; project: Project }> {
-  const res = await fetch(`${API_BASE}/topology/devices/move`, {
+  const res = await apiFetch(`/topology/devices/move`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -872,7 +846,7 @@ export async function moveDeviceToLine(
 }
 
 export async function validateTopology(): Promise<{ issues: TopologyValidationIssue[] }> {
-  const res = await fetch(`${API_BASE}/topology/validate`)
+  const res = await apiFetch(`/topology/validate`)
   if (!res.ok) {
     throw new Error(`Fehler bei der Topologie-Validierung: ${res.statusText}`)
   }
@@ -884,7 +858,7 @@ export async function validateTopology(): Promise<{ issues: TopologyValidationIs
 // ----------------------------------------------------------------------------
 
 export async function fetchProgrammingJobs(): Promise<ProgrammingJob[]> {
-  const res = await fetch(`${API_BASE}/programming/jobs`)
+  const res = await apiFetch(`/programming/jobs`)
   if (!res.ok) {
     throw new Error(`Fehler beim Abrufen der Programmier-Jobs: ${res.statusText}`)
   }
@@ -895,7 +869,7 @@ export async function createProgrammingJob(
   deviceId: string,
   jobType: ProgrammingJobType
 ): Promise<ProgrammingJob> {
-  const res = await fetch(`${API_BASE}/programming/jobs`, {
+  const res = await apiFetch(`/programming/jobs`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ device_id: deviceId, job_type: jobType }),
@@ -908,7 +882,7 @@ export async function createProgrammingJob(
 }
 
 export async function flashFilterTable(lineId: string): Promise<ProgrammingJob> {
-  const res = await fetch(`${API_BASE}/programming/lines/${lineId}/flash-filter-table`, {
+  const res = await apiFetch(`/programming/lines/${lineId}/flash-filter-table`, {
     method: 'POST',
   })
   if (!res.ok) {
@@ -919,7 +893,7 @@ export async function flashFilterTable(lineId: string): Promise<ProgrammingJob> 
 }
 
 export async function cancelProgrammingJob(jobId: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/programming/jobs/${jobId}`, {
+  const res = await apiFetch(`/programming/jobs/${jobId}`, {
     method: 'DELETE',
   })
   if (!res.ok) {
@@ -929,7 +903,7 @@ export async function cancelProgrammingJob(jobId: string): Promise<void> {
 }
 
 export async function checkDeviceDirty(deviceId: string): Promise<DeviceDirtyStatus> {
-  const res = await fetch(`${API_BASE}/devices/${deviceId}/dirty`)
+  const res = await apiFetch(`/devices/${deviceId}/dirty`)
   if (!res.ok) {
     throw new Error(`Fehler beim Prüfen des Gerätestatus: ${res.statusText}`)
   }
@@ -937,7 +911,7 @@ export async function checkDeviceDirty(deviceId: string): Promise<DeviceDirtySta
 }
 
 export async function readDeviceLiveState(deviceId: string): Promise<DeviceLiveStateResult> {
-  const res = await fetch(`${API_BASE}/devices/${deviceId}/read-state`, {
+  const res = await apiFetch(`/devices/${deviceId}/read-state`, {
     method: 'POST',
   })
   if (!res.ok) {
@@ -948,7 +922,7 @@ export async function readDeviceLiveState(deviceId: string): Promise<DeviceLiveS
 }
 
 export async function markDeviceSynced(deviceId: string): Promise<DeviceDirtyStatus> {
-  const res = await fetch(`${API_BASE}/devices/${deviceId}/mark-synced`, {
+  const res = await apiFetch(`/devices/${deviceId}/mark-synced`, {
     method: 'POST',
   })
   if (!res.ok) {
@@ -961,7 +935,7 @@ export async function updateDeviceSecurity(
   deviceId: string,
   req: UpdateDeviceSecurityRequest
 ): Promise<{ success: boolean; security: KnxDataSecureConfig }> {
-  const res = await fetch(`${API_BASE}/devices/${deviceId}/security`, {
+  const res = await apiFetch(`/devices/${deviceId}/security`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(req),
@@ -978,7 +952,7 @@ export async function updateDeviceSecurity(
 // ============================================================================
 
 export async function fetchStorageSettings(): Promise<StorageSettings> {
-  const res = await fetch(`${API_BASE}/storage/settings`)
+  const res = await apiFetch(`/storage/settings`)
   if (!res.ok) {
     throw new Error(`Fehler beim Laden der Speicher-Einstellungen: ${res.statusText}`)
   }
@@ -991,7 +965,7 @@ export async function updateStorageSettings(
   signingKey?: string | null,
   onlineCatalogUrl?: string
 ): Promise<StorageSettings> {
-  const res = await fetch(`${API_BASE}/storage/settings`, {
+  const res = await apiFetch(`/storage/settings`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -1009,7 +983,7 @@ export async function updateStorageSettings(
 }
 
 export async function listStorageProjects(): Promise<ProjectMetadata[]> {
-  const res = await fetch(`${API_BASE}/storage/projects`)
+  const res = await apiFetch(`/storage/projects`)
   if (!res.ok) {
     throw new Error(`Fehler beim Auflisten der Projekte: ${res.statusText}`)
   }
@@ -1017,7 +991,7 @@ export async function listStorageProjects(): Promise<ProjectMetadata[]> {
 }
 
 export async function saveStorageProject(name?: string, project?: Project): Promise<ProjectMetadata> {
-  const res = await fetch(`${API_BASE}/storage/projects/save`, {
+  const res = await apiFetch(`/storage/projects/save`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, project }),
@@ -1030,7 +1004,7 @@ export async function saveStorageProject(name?: string, project?: Project): Prom
 }
 
 export async function loadStorageProject(name: string): Promise<Project> {
-  const res = await fetch(`${API_BASE}/storage/projects/load`, {
+  const res = await apiFetch(`/storage/projects/load`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name }),
@@ -1043,7 +1017,7 @@ export async function loadStorageProject(name: string): Promise<Project> {
 }
 
 export async function createStorageProject(name: string): Promise<Project> {
-  const res = await fetch(`${API_BASE}/storage/projects/new`, {
+  const res = await apiFetch(`/storage/projects/new`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name }),
@@ -1056,15 +1030,15 @@ export async function createStorageProject(name: string): Promise<Project> {
 }
 
 export async function fetchStorageView(project?: string): Promise<ProjectViewState | null> {
-  const url = project ? `${API_BASE}/storage/view?project=${encodeURIComponent(project)}` : `${API_BASE}/storage/view`
-  const res = await fetch(url)
+  const path = project ? `/storage/view?project=${encodeURIComponent(project)}` : `/storage/view`
+  const res = await apiFetch(path)
   if (!res.ok) return null
   return res.json()
 }
 
 export async function saveStorageView(viewData: ProjectViewState, project?: string): Promise<void> {
   const payload = { ...viewData, ...(project ? { project } : {}) }
-  const res = await fetch(`${API_BASE}/storage/view`, {
+  const res = await apiFetch(`/storage/view`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -1077,31 +1051,31 @@ export async function saveStorageView(viewData: ProjectViewState, project?: stri
 // =========================================================================
 
 export async function startBusRecorder(): Promise<{ status: string }> {
-  const res = await fetch(`${API_BASE}/bus/recorder/start`, { method: 'POST' })
+  const res = await apiFetch(`/bus/recorder/start`, { method: 'POST' })
   if (!res.ok) throw new Error('Fehler beim Starten des Bus-Rekorders')
   return res.json()
 }
 
 export async function stopBusRecorder(): Promise<{ status: string }> {
-  const res = await fetch(`${API_BASE}/bus/recorder/stop`, { method: 'POST' })
+  const res = await apiFetch(`/bus/recorder/stop`, { method: 'POST' })
   if (!res.ok) throw new Error('Fehler beim Stoppen des Bus-Rekorders')
   return res.json()
 }
 
 export async function pauseBusRecorder(): Promise<{ status: string }> {
-  const res = await fetch(`${API_BASE}/bus/recorder/pause`, { method: 'POST' })
+  const res = await apiFetch(`/bus/recorder/pause`, { method: 'POST' })
   if (!res.ok) throw new Error('Fehler beim Pausieren des Bus-Rekorders')
   return res.json()
 }
 
 export async function clearBusRecorder(): Promise<{ status: string }> {
-  const res = await fetch(`${API_BASE}/bus/recorder/clear`, { method: 'POST' })
+  const res = await apiFetch(`/bus/recorder/clear`, { method: 'POST' })
   if (!res.ok) throw new Error('Fehler beim Leeren des Bus-Rekorders')
   return res.json()
 }
 
 export async function fetchBusStatistics(): Promise<BusStatistics> {
-  const res = await fetch(`${API_BASE}/bus/recorder/stats`)
+  const res = await apiFetch(`/bus/recorder/stats`)
   if (!res.ok) throw new Error('Fehler beim Abrufen der Bus-Statistik')
   return res.json()
 }
@@ -1118,17 +1092,25 @@ export async function fetchRecordedTelegrams(
   if (filter?.dpt) params.set('dpt', filter.dpt)
   if (filter?.search_text) params.set('search', filter.search_text)
 
-  const res = await fetch(`${API_BASE}/bus/recorder/telegrams?${params.toString()}`)
+  const res = await apiFetch(`/bus/recorder/telegrams?${params.toString()}`)
   if (!res.ok) throw new Error('Fehler beim Laden der aufgezeichneten Telegramme')
   return res.json()
 }
 
 export function getBusExportUrl(format: 'csv' | 'xml'): string {
-  return `${API_BASE}/bus/recorder/export?format=${format}`
+  return `${getApiBase()}/bus/recorder/export?format=${format}`
+}
+
+export async function downloadBusExport(format: 'csv' | 'xml'): Promise<void> {
+  const base = await getResolvedApiBase()
+  await downloadViaFetch(
+    `${base}/bus/recorder/export?format=${format}`,
+    `busmonitor_export.${format}`
+  )
 }
 
 export async function importBusTelegrams(csvContent: string): Promise<{ success: boolean; imported_count: number; message: string }> {
-  const res = await fetch(`${API_BASE}/bus/recorder/import`, {
+  const res = await apiFetch(`/bus/recorder/import`, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain; charset=utf-8' },
     body: csvContent,
@@ -1145,13 +1127,13 @@ export async function importBusTelegrams(csvContent: string): Promise<{ success:
 // =========================================================================
 
 export async function fetchAddressCollisions(): Promise<AddressCollisionInfo[]> {
-  const res = await fetch(`${API_BASE}/diagnostics/collisions`)
+  const res = await apiFetch(`/diagnostics/collisions`)
   if (!res.ok) throw new Error('Fehler beim Abrufen der Adresskollisionen')
   return res.json()
 }
 
 export async function locateDevice(address: string, durationSecs: number = 5): Promise<{ success: boolean; message: string }> {
-  const res = await fetch(`${API_BASE}/diagnostics/locate`, {
+  const res = await apiFetch(`/diagnostics/locate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ address, duration_secs: durationSecs }),
@@ -1167,7 +1149,7 @@ export async function programAddressBySerial(
   serialNumber: string,
   targetAddress: string
 ): Promise<ProgramAddressResult> {
-  const res = await fetch(`${API_BASE}/diagnostics/program-serial`, {
+  const res = await apiFetch(`/diagnostics/program-serial`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ serial_number: serialNumber, target_address: targetAddress }),
@@ -1183,8 +1165,29 @@ export async function programAddressBySerial(
 // Project Compare & Merge APIs
 // =========================================================================
 
+export async function parseKnxprojPreview(
+  contentBase64: string,
+  password?: string,
+  projectName?: string
+): Promise<Project> {
+  const res = await apiFetch('/project/parse-preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      content_base64: contentBase64,
+      password: password || undefined,
+      project_name: projectName || undefined,
+    }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }))
+    throw new Error(err.error || 'Fehler beim Parsen der .knxproj-Datei')
+  }
+  return res.json()
+}
+
 export async function compareProjects(compareProject: Project): Promise<ProjectDiff> {
-  const res = await fetch(`${API_BASE}/project/compare`, {
+  const res = await apiFetch(`/project/compare`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(compareProject),
@@ -1197,7 +1200,7 @@ export async function compareProjects(compareProject: Project): Promise<ProjectD
 }
 
 export async function mergeProjects(request: SelectiveMergeRequest): Promise<MergeSummary> {
-  const res = await fetch(`${API_BASE}/project/merge`, {
+  const res = await apiFetch(`/project/merge`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(request),
@@ -1214,7 +1217,7 @@ export async function mergeProjects(request: SelectiveMergeRequest): Promise<Mer
 // =========================================================================
 
 export async function fetchTopologyDiagnostics(): Promise<TopologyHealthReport> {
-  const res = await fetch(`${API_BASE}/topology/diagnostics`)
+  const res = await apiFetch(`/topology/diagnostics`)
   if (!res.ok) throw new Error('Fehler beim Abrufen der Topologie-Diagnose')
   return res.json()
 }
@@ -1224,7 +1227,7 @@ export async function fetchTopologyDiagnostics(): Promise<TopologyHealthReport> 
 // =========================================================================
 
 export async function auditLineCoupler(lineId: string): Promise<import('../types/topology').CouplerFilterAuditResult> {
-  const res = await fetch(`${API_BASE}/topology/lines/${lineId}/audit-coupler`, {
+  const res = await apiFetch(`/topology/lines/${lineId}/audit-coupler`, {
     method: 'POST',
   })
   if (!res.ok) {
@@ -1235,7 +1238,7 @@ export async function auditLineCoupler(lineId: string): Promise<import('../types
 }
 
 export async function compareDeviceLive(deviceId: string): Promise<import('../types/knx').LiveDeviceCompareResult> {
-  const res = await fetch(`${API_BASE}/devices/${deviceId}/compare-live`, {
+  const res = await apiFetch(`/devices/${deviceId}/compare-live`, {
     method: 'POST',
   })
   if (!res.ok) {
@@ -1249,7 +1252,7 @@ export async function mergeDeviceLive(
   deviceId: string,
   request: import('../types/knx').LiveDeviceMergeRequest
 ): Promise<MergeSummary> {
-  const res = await fetch(`${API_BASE}/devices/${deviceId}/merge-live`, {
+  const res = await apiFetch(`/devices/${deviceId}/merge-live`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(request),

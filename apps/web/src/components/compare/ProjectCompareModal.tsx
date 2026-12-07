@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import {
   X,
   GitCompare,
@@ -8,10 +8,7 @@ import {
   Plus,
   Trash2,
   Edit2,
-  Layers,
   Cpu,
-  Sliders,
-  Link as LinkIcon,
   RefreshCw,
   FolderOpen,
   AlertCircle,
@@ -32,7 +29,9 @@ import {
   loadStorageProject,
   compareDeviceLive,
   mergeDeviceLive,
+  parseKnxprojPreview,
 } from '../../services/api'
+import { fileToBase64 } from '../../services/backendConfig'
 import { useTranslation } from '../../i18n/I18nContext'
 
 interface ProjectCompareModalProps {
@@ -48,7 +47,7 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
   onClose,
   currentProject,
   initialDeviceId,
-  onProjectUpdated,
+  onProjectUpdated: _onProjectUpdated,
 }) => {
   const { t } = useTranslation()
 
@@ -67,35 +66,105 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
   const [selectedLiveDeviceId, setSelectedLiveDeviceId] = useState<string>('')
   const [liveDeviceResult, setLiveDeviceResult] = useState<LiveDeviceCompareResult | null>(null)
 
+  const [knxprojPassword, setKnxprojPassword] = useState<string>('')
   // Selection state for selective merge
   const [selectedGas, setSelectedGas] = useState<Set<string>>(new Set())
   const [selectedDevices, setSelectedDevices] = useState<Set<string>>(new Set())
   const [selectedParams, setSelectedParams] = useState<Set<string>>(new Set()) // `${device_address}:${param_id}`
   const [selectedKos, setSelectedKos] = useState<Set<string>>(new Set()) // `${device_address}:${ko_number}`
 
-  useEffect(() => {
-    if (isOpen) {
-      loadProjectsList()
-      setDiff(null)
-      setMergeSummary(null)
-      setError(null)
-      if (initialDeviceId) {
-        handleSelectLiveDevice(initialDeviceId)
-      } else {
-        setSelectedLiveDeviceId('')
-      }
-    }
-  }, [isOpen, initialDeviceId])
+  const selectAllDiffs = useCallback((d: ProjectDiff) => {
+    setSelectedGas(new Set(d.group_addresses.map((g) => g.address)))
+    setSelectedDevices(new Set(d.devices.map((dev) => dev.individual_address)))
+    setSelectedParams(new Set(d.parameters.map((p) => `${p.device_address}:${p.param_id}`)))
+    setSelectedKos(new Set(d.ko_links.map((k) => `${k.device_address}:${k.ko_number}`)))
+  }, [])
 
-  const loadProjectsList = async () => {
+  const loadProjectsList = useCallback(async () => {
     try {
       const list = await listStorageProjects()
-      // Exclude current project if possible
       setAvailableProjects(list.filter((p: ProjectMetadata) => p.name !== currentProject?.name))
     } catch (err: any) {
       console.error('Failed to list projects:', err)
     }
-  }
+  }, [currentProject?.name])
+
+  const handleSelectLiveDevice = useCallback(
+    async (deviceId: string) => {
+      setSelectedLiveDeviceId(deviceId)
+      if (!deviceId) return
+
+      setIsLoading(true)
+      setError(null)
+      setMergeSummary(null)
+      setDiff(null)
+      setCompareProject(null)
+      setSelectedFilename('')
+
+      try {
+        const liveRes = await compareDeviceLive(deviceId)
+        setLiveDeviceResult(liveRes)
+
+        const transformedDiff: ProjectDiff = {
+          base_project_name: currentProject?.name || t('compare.activeProjectFallback'),
+          compare_project_name: t('compare.liveHardwarePrefix', {
+            name: liveRes.device_name,
+            address: liveRes.address,
+          }),
+          total_differences: liveRes.total_differences,
+          devices: [],
+          group_addresses: [],
+          parameters: liveRes.parameters
+            .filter((p) => p.is_different)
+            .map((p) => ({
+              device_address: liveRes.address,
+              device_name: liveRes.device_name,
+              param_id: p.param_id,
+              param_name: p.param_name,
+              value_base: p.project_value,
+              value_compare: p.live_value,
+            })),
+          ko_links: liveRes.ko_links
+            .filter((k) => k.is_different)
+            .map((k) => ({
+              device_address: liveRes.address,
+              device_name: liveRes.device_name,
+              ko_number: k.ko_number,
+              ko_name: k.ko_name,
+              gas_base: k.project_gas,
+              gas_compare: k.live_gas,
+            })),
+        }
+
+        setDiff(transformedDiff)
+        selectAllDiffs(transformedDiff)
+        if (transformedDiff.parameters.length > 0) {
+          setActiveTab('parameters')
+        } else if (transformedDiff.ko_links.length > 0) {
+          setActiveTab('kos')
+        }
+      } catch (err: any) {
+        setError(err.message || t('compare.errReadLiveDevice'))
+      } finally {
+        setIsLoading(false)
+      }
+    },
+    [currentProject?.name, selectAllDiffs, t]
+  )
+
+  useEffect(() => {
+    if (isOpen) {
+      void loadProjectsList()
+      setDiff(null)
+      setMergeSummary(null)
+      setError(null)
+      if (initialDeviceId) {
+        void handleSelectLiveDevice(initialDeviceId)
+      } else {
+        setSelectedLiveDeviceId('')
+      }
+    }
+  }, [isOpen, initialDeviceId, loadProjectsList, handleSelectLiveDevice])
 
   const handleSelectProject = async (filename: string) => {
     setSelectedFilename(filename)
@@ -109,7 +178,6 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
       setCompareProject(loaded)
       const diffResult = await compareProjects(loaded)
       setDiff(diffResult)
-      // Preselect all changes by default
       selectAllDiffs(diffResult)
     } catch (err: any) {
       setError(err.message || t('compare.errLoadCompareProject'))
@@ -120,6 +188,7 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
+    e.target.value = ''
     if (!file || !currentProject) return
 
     setIsLoading(true)
@@ -127,12 +196,21 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
     setMergeSummary(null)
 
     try {
-      const text = await file.text()
       let parsedProj: Project
-      try {
-        parsedProj = JSON.parse(text)
-      } catch {
-        throw new Error(t('compare.errInvalidProjectFile'))
+      if (file.name.toLowerCase().endsWith('.knxproj')) {
+        const b64 = await fileToBase64(file)
+        parsedProj = await parseKnxprojPreview(
+          b64,
+          knxprojPassword.trim() || undefined,
+          file.name.replace(/\.knxproj$/i, '')
+        )
+      } else {
+        const text = await file.text()
+        try {
+          parsedProj = JSON.parse(text)
+        } catch {
+          throw new Error(t('compare.errInvalidProjectFile'))
+        }
       }
 
       setCompareProject(parsedProj)
@@ -141,63 +219,6 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
       selectAllDiffs(diffResult)
     } catch (err: any) {
       setError(err.message || t('compare.errParseFile'))
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  const handleSelectLiveDevice = async (deviceId: string) => {
-    setSelectedLiveDeviceId(deviceId)
-    if (!deviceId) return
-
-    setIsLoading(true)
-    setError(null)
-    setMergeSummary(null)
-    setDiff(null)
-    setCompareProject(null)
-    setSelectedFilename('')
-
-    try {
-      const liveRes = await compareDeviceLive(deviceId)
-      setLiveDeviceResult(liveRes)
-
-      const transformedDiff: ProjectDiff = {
-        base_project_name: currentProject?.name || t('compare.activeProjectFallback'),
-        compare_project_name: t('compare.liveHardwarePrefix', { name: liveRes.device_name, address: liveRes.address }),
-        total_differences: liveRes.total_differences,
-        devices: [],
-        group_addresses: [],
-        parameters: liveRes.parameters
-          .filter((p) => p.is_different)
-          .map((p) => ({
-            device_address: liveRes.address,
-            device_name: liveRes.device_name,
-            param_id: p.param_id,
-            param_name: p.param_name,
-            value_base: p.project_value,
-            value_compare: p.live_value,
-          })),
-        ko_links: liveRes.ko_links
-          .filter((k) => k.is_different)
-          .map((k) => ({
-            device_address: liveRes.address,
-            device_name: liveRes.device_name,
-            ko_number: k.ko_number,
-            ko_name: k.ko_name,
-            gas_base: k.project_gas,
-            gas_compare: k.live_gas,
-          })),
-      }
-
-      setDiff(transformedDiff)
-      selectAllDiffs(transformedDiff)
-      if (transformedDiff.parameters.length > 0) {
-        setActiveTab('parameters')
-      } else if (transformedDiff.ko_links.length > 0) {
-        setActiveTab('kos')
-      }
-    } catch (err: any) {
-      setError(err.message || t('compare.errReadLiveDevice'))
     } finally {
       setIsLoading(false)
     }
@@ -231,13 +252,6 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
     } finally {
       setIsMerging(false)
     }
-  }
-
-  const selectAllDiffs = (d: ProjectDiff) => {
-    setSelectedGas(new Set(d.group_addresses.map((g) => g.address)))
-    setSelectedDevices(new Set(d.devices.map((dev) => dev.individual_address)))
-    setSelectedParams(new Set(d.parameters.map((p) => `${p.device_address}:${p.param_id}`)))
-    setSelectedKos(new Set(d.ko_links.map((k) => `${k.device_address}:${k.ko_number}`)))
   }
 
   const deselectAll = () => {
@@ -377,9 +391,17 @@ export const ProjectCompareModal: React.FC<ProjectCompareModalProps> = ({
 
             <label className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700/80 text-slate-300 rounded-lg border border-slate-700 cursor-pointer transition-colors">
               <Upload className="w-3.5 h-3.5" />
-              <span>{t('compare.uploadProjectFile')}</span>
-              <input type="file" accept=".json" onChange={handleFileUpload} className="hidden" />
+              <span>{t('compare.uploadProjectFile')} (.json / .knxproj)</span>
+              <input type="file" accept=".json,.knxproj" onChange={handleFileUpload} className="hidden" />
             </label>
+
+            <input
+              type="password"
+              value={knxprojPassword}
+              onChange={(e) => setKnxprojPassword(e.target.value)}
+              placeholder=".knxproj Passwort (optional)"
+              className="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-sky-500 text-xs w-44"
+            />
 
             <span className="text-slate-500 text-[11px]">{t('compare.orSeparator')}</span>
 

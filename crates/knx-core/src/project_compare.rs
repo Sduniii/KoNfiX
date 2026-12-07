@@ -96,6 +96,42 @@ pub struct MergeSummary {
     pub message: String,
 }
 
+fn sync_ko_group_address_ids(
+    ko: &mut crate::model::CommunicationObject,
+    ga_id_by_addr: &HashMap<String, Uuid>,
+) {
+    let mut ids = Vec::with_capacity(ko.group_addresses.len());
+    for addr in &ko.group_addresses {
+        if let Some(&ga_id) = ga_id_by_addr.get(addr) {
+            if !ids.contains(&ga_id) {
+                ids.push(ga_id);
+            }
+        }
+    }
+    ko.group_address_ids = ids;
+}
+
+fn remap_room_id(
+    room_id: Option<Uuid>,
+    base_rooms: &[crate::model::Room],
+    compare_rooms: &[crate::model::Room],
+) -> Option<Uuid> {
+    let rid = room_id?;
+    if base_rooms.iter().any(|r| r.id == rid) {
+        return Some(rid);
+    }
+    let compare_room = compare_rooms.iter().find(|r| r.id == rid)?;
+    base_rooms
+        .iter()
+        .find(|r| r.name == compare_room.name)
+        .or_else(|| {
+            base_rooms
+                .iter()
+                .find(|r| r.name.eq_ignore_ascii_case(&compare_room.name))
+        })
+        .map(|r| r.id)
+}
+
 pub struct ProjectComparer;
 
 impl ProjectComparer {
@@ -356,6 +392,12 @@ impl ProjectComparer {
             }
         }
 
+        // Build address -> Uuid lookup from base's merged GroupAddresses
+        let mut ga_id_by_addr: HashMap<String, Uuid> = HashMap::with_capacity(base.group_addresses.len());
+        for ga in &base.group_addresses {
+            ga_id_by_addr.entry(ga.address.clone()).or_insert(ga.id);
+        }
+
         // 2. Merge Devices
         for c_dev in &compare.devices {
             if merge_all || req.merge_devices.contains(&c_dev.individual_address) {
@@ -371,6 +413,14 @@ impl ProjectComparer {
                 } else {
                     let mut new_dev = (*c_dev).clone();
                     new_dev.id = Uuid::new_v4();
+                    new_dev.room_id = remap_room_id(new_dev.room_id, &base.rooms, &compare.rooms);
+                    for ch in &mut new_dev.channels {
+                        ch.device_id = new_dev.id;
+                        ch.room_id = remap_room_id(ch.room_id, &base.rooms, &compare.rooms);
+                    }
+                    for ko in &mut new_dev.communication_objects {
+                        sync_ko_group_address_ids(ko, &ga_id_by_addr);
+                    }
                     base.devices.push(new_dev);
                     devices_merged += 1;
                 }
@@ -404,6 +454,7 @@ impl ProjectComparer {
                     .find(|k| k.number == ko_item.ko_number)
                 {
                     ko.group_addresses = ko_item.gas.clone();
+                    sync_ko_group_address_ids(ko, &ga_id_by_addr);
                     ko_links_merged += 1;
                 }
             }
@@ -538,5 +589,181 @@ mod tests {
         assert_eq!(summary.gas_merged, 1);
         assert_eq!(base.group_addresses.len(), 2);
         assert!(base.group_addresses.iter().any(|g| g.address == "1/0/1"));
+    }
+
+    #[test]
+    fn test_apply_merge_synchronizes_ko_group_address_ids() {
+        let ga1_base_id = Uuid::new_v4();
+        let ga2_compare_id = Uuid::new_v4();
+        let stale_ga_id = Uuid::new_v4();
+
+        let mut base = Project {
+            name: "Base".to_string(),
+            group_addresses: vec![GroupAddress {
+                id: ga1_base_id,
+                address: "1/0/0".to_string(),
+                name: "GA 1".to_string(),
+                dpt: "1.001".to_string(),
+                ..Default::default()
+            }],
+            devices: vec![KnxDevice {
+                id: Uuid::new_v4(),
+                individual_address: "1.1.1".to_string(),
+                name: "Aktor".to_string(),
+                communication_objects: vec![crate::model::CommunicationObject {
+                    id: "O-0".to_string(),
+                    number: 1,
+                    name: "Switch".to_string(),
+                    group_addresses: vec!["9/9/9".to_string()],
+                    group_address_ids: vec![stale_ga_id],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        let compare = Project {
+            name: "Compare".to_string(),
+            group_addresses: vec![GroupAddress {
+                id: ga2_compare_id,
+                address: "1/0/1".to_string(),
+                name: "GA 2".to_string(),
+                dpt: "1.001".to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        let req = SelectiveMergeRequest {
+            merge_gas: vec!["1/0/1".to_string()],
+            merge_ko_links: vec![KoLinkMergeItem {
+                device_address: "1.1.1".to_string(),
+                ko_number: 1,
+                gas: vec![
+                    "1/0/0".to_string(),
+                    "1/0/1".to_string(),
+                    "1/0/99".to_string(), // non-existent in base: must not yield dangling UUID
+                ],
+            }],
+            ..Default::default()
+        };
+
+        let summary = ProjectComparer::apply_merge(&mut base, &compare, &req);
+        assert_eq!(summary.gas_merged, 1);
+        assert_eq!(summary.ko_links_merged, 1);
+
+        let ga2_base_id = base
+            .group_addresses
+            .iter()
+            .find(|g| g.address == "1/0/1")
+            .unwrap()
+            .id;
+        assert_ne!(ga2_base_id, ga2_compare_id);
+
+        let ko = &base.devices[0].communication_objects[0];
+        assert_eq!(ko.group_addresses, vec!["1/0/0", "1/0/1", "1/0/99"]);
+        assert_eq!(ko.group_address_ids, vec![ga1_base_id, ga2_base_id]);
+        assert!(!ko.group_address_ids.contains(&stale_ga_id));
+        assert!(!ko.group_address_ids.contains(&ga2_compare_id));
+    }
+
+    #[test]
+    fn test_apply_merge_remaps_and_validates_device_room_id() {
+        let floor_id = Uuid::new_v4();
+        let base_room_id = Uuid::new_v4();
+        let compare_matching_room_id = Uuid::new_v4();
+        let compare_missing_room_id = Uuid::new_v4();
+        let ga_compare_id = Uuid::new_v4();
+
+        let mut base = Project {
+            name: "Base".to_string(),
+            rooms: vec![crate::model::Room {
+                id: base_room_id,
+                floor_id,
+                name: "Wohnzimmer".to_string(),
+                icon: "sofa".to_string(),
+            }],
+            ..Default::default()
+        };
+
+        let compare = Project {
+            name: "Compare".to_string(),
+            rooms: vec![
+                crate::model::Room {
+                    id: compare_matching_room_id,
+                    floor_id,
+                    name: "Wohnzimmer".to_string(),
+                    icon: "sofa".to_string(),
+                },
+                crate::model::Room {
+                    id: compare_missing_room_id,
+                    floor_id,
+                    name: "Keller".to_string(),
+                    icon: "box".to_string(),
+                },
+            ],
+            group_addresses: vec![GroupAddress {
+                id: ga_compare_id,
+                address: "1/0/5".to_string(),
+                name: "Decke".to_string(),
+                dpt: "1.001".to_string(),
+                ..Default::default()
+            }],
+            devices: vec![
+                KnxDevice {
+                    id: Uuid::new_v4(),
+                    individual_address: "1.1.10".to_string(),
+                    name: "Wohnzimmer Aktor".to_string(),
+                    room_id: Some(compare_matching_room_id),
+                    communication_objects: vec![crate::model::CommunicationObject {
+                        id: "O-0".to_string(),
+                        number: 0,
+                        group_addresses: vec!["1/0/5".to_string()],
+                        group_address_ids: vec![ga_compare_id],
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+                KnxDevice {
+                    id: Uuid::new_v4(),
+                    individual_address: "1.1.11".to_string(),
+                    name: "Keller Aktor".to_string(),
+                    room_id: Some(compare_missing_room_id),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+
+        let req = SelectiveMergeRequest {
+            merge_all: true,
+            ..Default::default()
+        };
+
+        let summary = ProjectComparer::apply_merge(&mut base, &compare, &req);
+        assert_eq!(summary.devices_merged, 2);
+
+        let dev_wz = base
+            .devices
+            .iter()
+            .find(|d| d.individual_address == "1.1.10")
+            .unwrap();
+        assert_eq!(dev_wz.room_id, Some(base_room_id));
+
+        let ga_base_id = base
+            .group_addresses
+            .iter()
+            .find(|g| g.address == "1/0/5")
+            .unwrap()
+            .id;
+        assert_eq!(dev_wz.communication_objects[0].group_address_ids, vec![ga_base_id]);
+
+        let dev_keller = base
+            .devices
+            .iter()
+            .find(|d| d.individual_address == "1.1.11")
+            .unwrap();
+        assert_eq!(dev_keller.room_id, None);
     }
 }

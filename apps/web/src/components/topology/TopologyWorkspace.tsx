@@ -12,40 +12,28 @@ import {
   Download,
   Plus,
   Trash2,
-  Edit2,
   Search,
   RefreshCw,
   Cpu,
   Tag,
-  Server,
   Check,
   X,
   ShieldAlert,
   ChevronRight,
-  ChevronDown,
   Binary,
-  Info,
   Sliders,
-  ExternalLink,
-  HelpCircle,
   Zap,
   Activity,
-  HeartPulse,
 } from 'lucide-react'
 import {
   Project,
   KnxDevice,
-  GroupAddress,
   TopologyHealthReport,
-  CouplerDiagnosticInfo,
-  LineBandwidthInfo,
 } from '../../types/knx'
+import { triggerFilterBinaryDownload } from './topologyFormatUtils'
 import {
   ProjectTopology,
-  TopologyArea,
-  TopologyLine,
   FilterTableSummary,
-  FilterTableEntry,
   TopologyValidationIssue,
   KnxMediumType,
   LineCouplerFilterMode,
@@ -59,12 +47,12 @@ import {
   updateLine,
   deleteLine,
   moveDeviceToLine,
-  validateTopology,
   flashFilterTable,
   fetchTopologyDiagnostics,
   auditLineCoupler,
 } from '../../services/api'
 import { useTranslation } from '../../i18n/I18nContext'
+import { useDialog } from '../ui/dialogContext'
 
 
 interface TopologyWorkspaceProps {
@@ -81,6 +69,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
   onOpenDeviceModal,
 }) => {
   const { t } = useTranslation()
+  const dialog = useDialog()
   const [topology, setTopology] = useState<ProjectTopology | null>(null)
   const [issues, setIssues] = useState<TopologyValidationIssue[]>([])
   const [loading, setLoading] = useState<boolean>(true)
@@ -88,7 +77,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
 
   // Filter Table State
   const [filterTable, setFilterTable] = useState<FilterTableSummary | null>(null)
-  const [loadingFilter, setLoadingFilter] = useState<boolean>(false)
+  const [, setLoadingFilter] = useState<boolean>(false)
   const [filterSearch, setFilterSearch] = useState<string>('')
   const [filterTab, setFilterTab] = useState<'all' | 'forward' | 'block' | 'manual'>('all')
   const [activeMainTab, setActiveMainTab] = useState<'filter' | 'devices' | 'coupler' | 'diagnostics'>('filter')
@@ -131,7 +120,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
       setAuditResult(res)
       setIsAuditModalOpen(true)
     } catch (err: any) {
-      alert(err.message || t('topology.errAuditCoupler'))
+      dialog.toast(err.message || t('topology.errAuditCoupler'), 'error')
     } finally {
       setIsAuditingCoupler(false)
     }
@@ -143,7 +132,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
     try {
       await flashFilterTable(selectedLineId)
     } catch (err: any) {
-      alert(err.message || t('topology.errFlashFilterTable'))
+      dialog.toast(err.message || t('topology.errFlashFilterTable'), 'error')
     } finally {
       setIsFlashingFilterTable(false)
     }
@@ -232,23 +221,11 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
     return null
   }, [topology, selectedLineId])
 
-  // Locate active area object
-  const selectedArea = useMemo(() => {
-    if (!topology || !selectedLine) return null
-    return topology.areas.find((a) => a.id === selectedLine.area_id) || null
-  }, [topology, selectedLine])
-
   // Devices on the selected line
   const lineDevices = useMemo(() => {
     if (!project || !selectedLine) return []
     const prefix = `${selectedLine.address}.`
     return project.devices.filter((d) => d.individual_address.startsWith(prefix))
-  }, [project, selectedLine])
-
-  // Coupler device on this line if any
-  const couplerDevice = useMemo(() => {
-    if (!project || !selectedLine) return null
-    return project.devices.find((d) => d.id === selectedLine.coupler_device_id) || null
   }, [project, selectedLine])
 
   // Filtered entries in the filter table
@@ -286,10 +263,11 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
     try {
       const res = await updateLine(selectedLineId, { coupler_filter_mode: mode })
       setTopology(res.topology)
+      onReloadProject?.()
       const summary = await fetchLineFilterTable(selectedLineId)
       setFilterTable(summary)
     } catch (err: any) {
-      alert(err.message || t('topology.errUpdateFilterMode'))
+      dialog.toast(err.message || t('topology.errUpdateFilterMode'), 'error')
     }
   }
 
@@ -304,10 +282,11 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
     try {
       const res = await updateLine(selectedLineId, { manual_forward_gas: next })
       setTopology(res.topology)
+      onReloadProject?.()
       const summary = await fetchLineFilterTable(selectedLineId)
       setFilterTable(summary)
     } catch (err: any) {
-      alert(err.message || t('topology.errToggleManualGa'))
+      dialog.toast(err.message || t('topology.errToggleManualGa'), 'error')
     }
   }
 
@@ -321,9 +300,10 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
         medium: newAreaMedium,
       })
       setTopology(res.topology)
+      onReloadProject?.()
       setIsAddAreaOpen(false)
     } catch (err: any) {
-      alert(err.message || t('topology.errCreateArea'))
+      dialog.toast(err.message || t('topology.errCreateArea'), 'error')
     }
   }
 
@@ -339,23 +319,28 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
         coupler_filter_mode: 'Filter',
       })
       setTopology(res.topology)
+      onReloadProject?.()
       setIsAddLineOpen(false)
     } catch (err: any) {
-      alert(err.message || t('topology.errCreateLine'))
+      dialog.toast(err.message || t('topology.errCreateLine'), 'error')
     }
   }
 
   // Handler: Delete Line
   const handleDeleteLine = async (lineId: string, lineAddr: string) => {
-    if (!confirm(t('topology.deleteLineConfirm', { address: lineAddr }))) return
+    const ok = await dialog.confirm(t('topology.deleteLineConfirm', { address: lineAddr }), {
+      destructive: true,
+    })
+    if (!ok) return
     try {
       const res = await deleteLine(lineId)
       setTopology(res.topology)
+      onReloadProject?.()
       if (selectedLineId === lineId) {
         setSelectedLineId(null)
       }
     } catch (err: any) {
-      alert(err.message || t('topology.errDeleteLine'))
+      dialog.toast(err.message || t('topology.errDeleteLine'), 'error')
     }
   }
 
@@ -375,7 +360,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
         }
       }
     } catch (err: any) {
-      alert(err.message || t('topology.errMoveDevice'))
+      dialog.toast(err.message || t('topology.errMoveDevice'), 'error')
     } finally {
       setIsMoving(false)
     }
@@ -383,21 +368,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
 
   // Download raw binary filter table (8192 bytes)
   const handleDownloadFilterBinary = () => {
-    if (!filterTable || !filterTable.raw_bitmap_hex) return
-    const hex = filterTable.raw_bitmap_hex
-    const bytes = new Uint8Array(hex.length / 2)
-    for (let i = 0; i < hex.length; i += 2) {
-      bytes[i / 2] = parseInt(hex.substring(i, i + 2), 16)
-    }
-    const blob = new Blob([bytes], { type: 'application/octet-stream' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `filtertabelle_linie_${filterTable.line_address.replace('.', '_')}.bin`
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    URL.revokeObjectURL(url)
+    triggerFilterBinaryDownload(filterTable)
   }
 
   // Calculate high-level project stats
@@ -889,7 +860,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      {t('topology.filterAllCount', { count: filterTable?.entries.length || 0 })}
+                      {t('topology.filterAllCount', { count: filterTable?.entries?.length || 0 })}
                     </button>
                     <button
                       onClick={() => setFilterTab('forward')}

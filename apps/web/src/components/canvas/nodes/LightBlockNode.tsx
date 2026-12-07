@@ -3,6 +3,7 @@ import { Handle, Position } from '@xyflow/react'
 import { Lightbulb, Sun, Power, Trash2 } from 'lucide-react'
 import { FunctionBlock, GroupAddress } from '../../../types/knx'
 import { useTranslation } from '../../../i18n/I18nContext'
+import { useLiveBlockState } from '../../../services/liveBusStore'
 
 interface LightBlockNodeProps {
   data: {
@@ -16,9 +17,10 @@ interface LightBlockNodeProps {
 
 export const LightBlockNodeComponent: React.FC<LightBlockNodeProps> = ({ data }) => {
   const { t } = useTranslation()
-  const { block, groupAddresses, isSimulating, onAction, onDelete } = data
-  const isOn = block.state?.is_on ?? false
-  const brightness = block.state?.brightness ?? (isOn ? 100 : 0)
+  const { block, groupAddresses, onAction, onDelete } = data
+  const liveState = useLiveBlockState(block.id, block.state)
+  const isOn = liveState.is_on ?? false
+  const brightness = liveState.brightness ?? (isOn ? 100 : 0)
 
   // Find linked GAs
   const getGa = (pinId: string) => {

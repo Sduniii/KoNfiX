@@ -1,13 +1,20 @@
-import type { LineCouplerFilterMode, KnxMediumType, TopologyValidationIssue } from './topology'
+import type {
+  LineCouplerFilterMode,
+  KnxMediumType,
+  TopologyValidationIssue,
+  ProjectTopology,
+} from './topology'
 
 export type DptType =
   | '1.001'
   | '1.005'
   | '1.008'
   | '1.010'
+  | '1.019'
   | '3.007'
   | '3.008'
   | '5.001'
+  | '7.600'
   | '9.001'
   | '17.001'
   | '18.001'
@@ -274,6 +281,7 @@ export interface GroupAddress {
   origin_block_id: string | null
   origin_pin_name: string | null
   is_custom?: boolean
+  unfiltered?: boolean
 }
 
 export interface Room {
@@ -366,6 +374,17 @@ export interface FloorPlan {
   widgets: FloorPlanWidget[]
 }
 
+export interface ProjectTraceInfo {
+  date: string
+  user_name: string
+  comment: string
+}
+
+export interface DeviceCertificateInfo {
+  serial_number: string
+  fdsk: string
+}
+
 export interface Project {
   id: string
   name: string
@@ -377,6 +396,12 @@ export interface Project {
   blocks: FunctionBlock[]
   connections: WireConnection[]
   group_addresses: GroupAddress[]
+  topology?: ProjectTopology | null
+  ets_project_id?: string | null
+  ets_guid?: string | null
+  ets_last_used_puid?: number | null
+  ets_traces?: ProjectTraceInfo[]
+  ets_device_certificates?: DeviceCertificateInfo[]
   floor_plans?: FloorPlan[]
 }
 

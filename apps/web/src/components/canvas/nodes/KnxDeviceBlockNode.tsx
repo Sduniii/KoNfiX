@@ -14,14 +14,13 @@ import {
   Check,
   ArrowDownLeft,
   ArrowUpRight,
-  Filter,
   Sparkles,
-  Radio,
   ShieldCheck,
 } from 'lucide-react'
 import { KnxDevice, GroupAddress, CommunicationObject } from '../../../types/knx'
 import { createProgrammingJob } from '../../../services/api'
 import { useTranslation } from '../../../i18n/I18nContext'
+import { useDialog } from '../../ui/dialogContext'
 
 
 export interface KnxDeviceBlockNodeProps {
@@ -40,6 +39,7 @@ export interface KnxDeviceBlockNodeProps {
 
 export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({ id, data }) => {
   const { t, locale } = useTranslation()
+  const dialog = useDialog()
   const { device, onAction, onOpenSettings, onRemove, onUpdateVisibleKos } = data
   const nodeId = id || device.id
   const updateNodeInternals = useUpdateNodeInternals()
@@ -86,6 +86,7 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
   const [pickerFilter, setPickerFilter] = useState<'all' | 'write' | 'transmit' | 'linked'>('all')
   const [selectedChannel, setSelectedChannel] = useState<string>('all')
   const [lastTriggeredKo, setLastTriggeredKo] = useState<number | null>(null)
+  const testKoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [isFlashing, setIsFlashing] = useState(false)
 
   const computePickerPosition = useCallback((btn: HTMLButtonElement) => {
@@ -150,7 +151,7 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
       const verifyBefore = localStorage.getItem('konfix_verify_before_flash') === 'true'
       await createProgrammingJob(device.id, verifyBefore ? 'Verify' : 'Partial')
     } catch (err: any) {
-      alert(err.message || 'Fehler beim Starten des Programmier-Jobs')
+      dialog.toast(err.message || t('common.errStartFlashJob'), 'error')
     } finally {
       setIsFlashing(false)
     }
@@ -159,10 +160,18 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
 
   // Sync when device.visible_ko_numbers changes from server/parent
   useEffect(() => {
-    if (device.visible_ko_numbers) {
+    if (device.visible_ko_numbers && device.visible_ko_numbers.length > 0) {
       setVisibleKos(device.visible_ko_numbers)
     }
   }, [device.visible_ko_numbers])
+
+  useEffect(() => {
+    return () => {
+      if (testKoTimerRef.current) {
+        clearTimeout(testKoTimerRef.current)
+      }
+    }
+  }, [])
 
   // Extract distinct channel/group names from object_text (e.g. "Taste 1", "Taste 2", "Kanal A", "Global")
   const distinctChannels = useMemo(() => {
@@ -350,7 +359,13 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
   const handleTestKo = (ko: CommunicationObject, e: React.MouseEvent) => {
     e.stopPropagation()
     setLastTriggeredKo(ko.number)
-    setTimeout(() => setLastTriggeredKo(null), 800)
+    if (testKoTimerRef.current) {
+      clearTimeout(testKoTimerRef.current)
+    }
+    testKoTimerRef.current = setTimeout(() => {
+      testKoTimerRef.current = null
+      setLastTriggeredKo(null)
+    }, 800)
     onAction?.(`ko-${ko.number}`, true)
   }
 
@@ -865,7 +880,6 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
               pickerKos.map((ko) => {
                 const isAlreadyVisible = visibleKos.includes(ko.number)
                 const direction = getKoDirection(ko)
-                const isLinked = (ko.group_addresses && ko.group_addresses.length > 0) || (ko.group_address_ids && ko.group_address_ids.length > 0)
 
                 return (
                   <button

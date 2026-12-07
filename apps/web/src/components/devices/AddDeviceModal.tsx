@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react'
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import {
   X,
   Search,
@@ -6,20 +6,15 @@ import {
   Plus,
   Trash2,
   Sliders,
-  Layers,
-  Check,
   Building,
   Sparkles,
-  ChevronRight,
   Upload,
-  FileCode,
   AlertCircle,
   Loader2,
   Database,
   RefreshCw,
   DownloadCloud,
   Globe,
-  Cloud,
 } from 'lucide-react'
 import {
   KnxDevice,
@@ -48,6 +43,7 @@ import {
   syncProjectWithCatalog,
 } from '../../services/api'
 import { useTranslation } from '../../i18n'
+import { useDialog } from '../ui/dialogContext'
 
 interface AddDeviceModalProps {
   isOpen: boolean
@@ -67,6 +63,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
   onAddDevice,
 }) => {
   const { t } = useTranslation()
+  const dialog = useDialog()
   const [tab, setTab] = useState<'knxprod' | 'templates' | 'custom'>('knxprod')
 
   // .knxprod Catalog State
@@ -75,7 +72,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
   const [selectedProduct, setSelectedProduct] = useState<CatalogProduct | null>(null)
   const [isLoadingProductDetail, setIsLoadingProductDetail] = useState<boolean>(false)
   const [isLoadingCatalog, setIsLoadingCatalog] = useState<boolean>(false)
-  const [catalogError, setCatalogError] = useState<string | null>(null)
+  const [, setCatalogError] = useState<string | null>(null)
   const [knxprodSearch, setKnxprodSearch] = useState('')
   const [selectedKnxprodManufacturer, setSelectedKnxprodManufacturer] = useState<string>('all')
   const [previewSubTab, setPreviewSubTab] = useState<'kos' | 'params'>('kos')
@@ -96,7 +93,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
   const productDetailSeqRef = useRef(0)
   const wasOpenRef = useRef(false)
 
-  const handleSearchOnline = async (queryText: string = knxprodSearch) => {
+  const handleSearchOnline = useCallback(async (queryText: string) => {
     const reqSeq = ++onlineSearchSeqRef.current
     setIsLoadingOnline(true)
     setOnlineError(null)
@@ -113,7 +110,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
         setIsLoadingOnline(false)
       }
     }
-  }
+  }, [])
 
   const [lastImportedProductId, setLastImportedProductId] = useState<string | null>(null)
 
@@ -160,16 +157,16 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
   useEffect(() => {
     if (tab === 'knxprod' && catalogMode === 'online') {
       const timer = setTimeout(() => {
-        handleSearchOnline(knxprodSearch)
+        void handleSearchOnline(knxprodSearch)
       }, 300)
       return () => clearTimeout(timer)
     }
-  }, [tab, catalogMode, knxprodSearch])
+  }, [tab, catalogMode, knxprodSearch, handleSearchOnline])
 
   // Quick Templates Tab State
   const [templateSearch, setTemplateSearch] = useState('')
-  const [selectedManufacturer, setSelectedManufacturer] = useState<string>('all')
-  const [selectedTrade, setSelectedTrade] = useState<string>('all')
+  const [selectedManufacturer] = useState<string>('all')
+  const [selectedTrade] = useState<string>('all')
   const [selectedTemplate, setSelectedTemplate] = useState<CatalogDeviceTemplate | null>(null)
 
   // Common Device Config Fields
@@ -190,39 +187,40 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
     { channel_code: 'Kanal B', name: 'Kanal B Last', channel_type: 'SwitchOutput' },
   ])
 
-  // Load catalog products from backend only on false -> true open transition
-  useEffect(() => {
-    if (isOpen && !wasOpenRef.current) {
-      loadKnxprodCatalog()
-      const nextAddr = getNextIndividualAddress(existingDevices)
-      setDeviceAddress(nextAddr)
-      setCustomAddress(nextAddr)
-      setSelectedRoomId(currentRoomId || '')
-      setCustomRoomId(currentRoomId || '')
-
-      if (HARDWARE_CATALOG.length > 0 && !selectedTemplate) {
-        setSelectedTemplate(HARDWARE_CATALOG[0])
-      }
-    }
-    wasOpenRef.current = isOpen
-  }, [isOpen, existingDevices, currentRoomId])
-
-  const loadKnxprodCatalog = async () => {
+  const loadKnxprodCatalog = useCallback(async () => {
     setIsLoadingCatalog(true)
     setCatalogError(null)
     try {
       const products = await fetchCatalogProducts()
       setKnxprodProducts(products)
-      if (products.length > 0 && !selectedSummary) {
-        handleSelectProduct(products[0])
-      }
+      setSelectedSummary((prev) => {
+        if (!prev && products.length > 0) {
+          void handleSelectProduct(products[0])
+        }
+        return prev
+      })
     } catch (err: any) {
       console.warn('Could not load knxprod catalog products:', err)
       setCatalogError(err.message || 'Katalog konnte nicht geladen werden.')
     } finally {
       setIsLoadingCatalog(false)
     }
-  }
+  }, [])
+
+  // Load catalog products from backend only on false -> true open transition
+  useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      void loadKnxprodCatalog()
+      const nextAddr = getNextIndividualAddress(existingDevices)
+      setDeviceAddress(nextAddr)
+      setCustomAddress(nextAddr)
+      setSelectedRoomId(currentRoomId || '')
+      setCustomRoomId(currentRoomId || '')
+
+      setSelectedTemplate((prev) => prev || (HARDWARE_CATALOG.length > 0 ? HARDWARE_CATALOG[0] : null))
+    }
+    wasOpenRef.current = isOpen
+  }, [isOpen, existingDevices, currentRoomId, loadKnxprodCatalog])
 
   const handleDownloadDefaultDatabase = async () => {
     setIsDownloadingDefault(true)
@@ -279,7 +277,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
   const handleFileUpload = async (file: File) => {
     const lowerName = file.name.toLowerCase()
     if (lowerName.endsWith('.vd4') || lowerName.endsWith('.vd_') || lowerName.endsWith('.vd3') || lowerName.endsWith('.vd2') || lowerName.endsWith('.vd1')) {
-      alert(t('catalog.alertLegacyEtsFormat', { name: file.name }))
+      dialog.toast(t('catalog.alertLegacyEtsFormat', { name: file.name }), 'warning')
       return
     }
 
@@ -287,7 +285,7 @@ export const AddDeviceModal: React.FC<AddDeviceModalProps> = ({
     const isKnxprod = lowerName.endsWith('.knxprod') || lowerName.endsWith('.zip')
 
     if (!isYaml && !isKnxprod) {
-      alert(t('catalog.alertInvalidCatalogFile'))
+      dialog.toast(t('catalog.alertInvalidCatalogFile'), 'warning')
       return
     }
 

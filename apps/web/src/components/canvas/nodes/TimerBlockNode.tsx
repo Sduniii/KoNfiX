@@ -1,6 +1,6 @@
 import React, { memo } from 'react'
 import { Handle, Position } from '@xyflow/react'
-import { Clock, Calendar, CheckCircle2, XCircle, Trash2 } from 'lucide-react'
+import { Clock, CheckCircle2, XCircle, Trash2 } from 'lucide-react'
 import { FunctionBlock, GroupAddress } from '../../../types/knx'
 import { useTranslation } from '../../../i18n'
 

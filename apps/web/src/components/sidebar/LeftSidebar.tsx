@@ -1,6 +1,5 @@
 import React, { useState } from 'react'
 import {
-  Building2,
   FolderTree,
   Boxes,
   Cpu,
@@ -21,8 +20,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { Project, Room, Floor, FunctionBlockType } from '../../types/knx'
+import { Project, FunctionBlockType } from '../../types/knx'
 import { useTranslation } from '../../i18n/I18nContext'
+import { useDialog } from '../ui/dialogContext'
 
 interface LeftSidebarProps {
   project: Project | null
@@ -52,6 +52,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onClose,
 }) => {
   const { t } = useTranslation()
+  const dialog = useDialog()
   const [activeTab, setActiveTab] = useState<'rooms' | 'blocks' | 'devices'>('rooms')
   const [expandedFloors, setExpandedFloors] = useState<Record<string, boolean>>({
     all: true,
@@ -775,16 +776,16 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                         {onDeleteDevice && (
                           <button
                             type="button"
-                            onClick={(e) => {
+                            onClick={async (e) => {
                               e.stopPropagation()
-                              if (
-                                window.confirm(
-                                  t('sidebar.deleteDeviceConfirm', {
-                                    name: device.name,
-                                    address: isUnassigned ? '-.-.-' : device.individual_address,
-                                  })
-                                )
-                              ) {
+                              const ok = await dialog.confirm(
+                                t('sidebar.deleteDeviceConfirm', {
+                                  name: device.name,
+                                  address: isUnassigned ? '-.-.-' : device.individual_address,
+                                }),
+                                { destructive: true }
+                              )
+                              if (ok) {
                                 onDeleteDevice(device.id)
                               }
                             }}

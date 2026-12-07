@@ -3,6 +3,7 @@ import { Handle, Position } from '@xyflow/react'
 import { ArrowUp, ArrowDown, Square, Trash2 } from 'lucide-react'
 import { FunctionBlock, GroupAddress } from '../../../types/knx'
 import { useTranslation } from '../../../i18n'
+import { useLiveBlockState } from '../../../services/liveBusStore'
 
 interface BlindBlockNodeProps {
   data: {
@@ -17,8 +18,9 @@ interface BlindBlockNodeProps {
 export const BlindBlockNodeComponent: React.FC<BlindBlockNodeProps> = ({ data }) => {
   const { t } = useTranslation()
   const { block, groupAddresses, onAction, onDelete } = data
-  const position = block.state?.position ?? 0
-  const slatAngle = block.state?.blade_position ?? block.state?.slat ?? 45
+  const liveState = useLiveBlockState(block.id, block.state)
+  const position = liveState.position ?? 0
+  const slatAngle = liveState.blade_position ?? liveState.slat ?? 45
 
   const getGa = (pinId: string) => {
     // 1. Direct match by origin_pin_name

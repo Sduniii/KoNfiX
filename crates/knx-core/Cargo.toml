@@ -46,6 +46,7 @@ flate2 = "1.0"
 rsa = { version = "0.9", features = ["pem"] }
 pkcs8 = { version = "0.10", features = ["pem"] }
 subtle = "2.5"
+zeroize = "1.9.0"
 serde_yaml = "0.9"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 

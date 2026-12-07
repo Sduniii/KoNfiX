@@ -4,7 +4,6 @@ import {
   Network,
   Tag,
   Trash2,
-  ExternalLink,
   ShieldCheck,
   ShieldAlert,
   CheckCircle2,
@@ -26,7 +25,8 @@ import {
   Info,
   AlertCircle,
 } from 'lucide-react'
-import { Project, FunctionBlock, GroupAddress, KnxDevice, DeviceLiveStateResult } from '../../types/knx'
+import { Project, GroupAddress, KnxDevice, DeviceLiveStateResult } from '../../types/knx'
+import { findChannelGroupAddress, findSelectedChannelInfo } from './inspectorUtils'
 import {
   linkKoToGroupAddress,
   updateDeviceParameters,
@@ -38,6 +38,8 @@ import {
 import { ProgrammingJobType, DeviceDirtyStatus } from '../../types/programming'
 import { useTranslation } from '../../i18n/I18nContext'
 import { ParameterInputField } from '../devices/ParameterInputField'
+import { parseAndValidateGroupAddress } from '../../utils/gaValidation'
+import { useDialog } from '../ui/dialogContext'
 
 interface RightSidebarProps {
   project: Project | null
@@ -49,7 +51,7 @@ interface RightSidebarProps {
   onUpdateGroupAddress?: (ga: GroupAddress) => void
   onOpenGaManager?: () => void
   onOpenDiagnostics?: (deviceAddress?: string) => void
-  onUpdateDevice?: (device: KnxDevice) => void
+  onUpdateDevice?: (device: KnxDevice, persist?: boolean) => void
   onOpenDeviceKoModal?: (device: KnxDevice) => void
   onOpenSecurityModal?: (device: KnxDevice) => void
   onOpenProjectCompare?: (deviceId?: string) => void
@@ -75,6 +77,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   onClose,
 }) => {
   const { t, locale } = useTranslation()
+  const dialog = useDialog()
   const [editingGaId, setEditingGaId] = useState<string | null>(null)
   const [editAddressInput, setEditAddressInput] = useState<string>('')
   const [editError, setEditError] = useState<string | null>(null)
@@ -83,6 +86,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   const [deviceTab, setDeviceTab] = useState<'channels' | 'kos' | 'params'>('channels')
   const [deviceKoSearch, setDeviceKoSearch] = useState('')
   const [deviceParamSearch, setDeviceParamSearch] = useState('')
+  const [showAllDeviceParams, setShowAllDeviceParams] = useState(false)
   const [linkingKoNum, setLinkingKoNum] = useState<number | null>(null)
   const [paramEdits, setParamEdits] = useState<Record<string, string>>({})
   const [isSavingParams, setIsSavingParams] = useState(false)
@@ -107,30 +111,14 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   }
 
   const handleSaveGa = (ga: GroupAddress) => {
-    const parts = editAddressInput.trim().split('/')
-    if (parts.length !== 3) {
-      setEditError(t('inspector.errFormatGa'))
+    const parsed = parseAndValidateGroupAddress(editAddressInput)
+    if (!parsed.ok) {
+      setEditError(parsed.errorKey === 'format' ? t('inspector.errFormatGa') : t('inspector.errBoundsGa'))
       return
     }
-    const main = parseInt(parts[0], 10)
-    const middle = parseInt(parts[1], 10)
-    const sub = parseInt(parts[2], 10)
-    if (
-      isNaN(main) ||
-      isNaN(middle) ||
-      isNaN(sub) ||
-      main < 0 ||
-      main > 31 ||
-      middle < 0 ||
-      middle > 7 ||
-      sub < 0 ||
-      sub > 255
-    ) {
-      setEditError(t('inspector.errBoundsGa'))
-      return
-    }
+    const { address, main, middle, sub } = parsed
     const collision = project?.group_addresses.find(
-      (g) => g.id !== ga.id && g.address === `${main}/${middle}/${sub}`
+      (g) => g.id !== ga.id && g.address === address
     )
     if (collision) {
       setEditError(t('inspector.errCollisionGa', { name: collision.name }))
@@ -138,7 +126,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     }
     onUpdateGroupAddress?.({
       ...ga,
-      address: `${main}/${middle}/${sub}`,
+      address,
       main,
       middle,
       sub,
@@ -193,7 +181,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       const status = await checkDeviceDirty(selectedDevice.id)
       setDeviceDirty(status)
     } catch (err: any) {
-      alert(err.message || t('inspector.errStartJob'))
+      dialog.toast(err.message || t('inspector.errStartJob'), 'error')
     } finally {
       setIsStartingJob(false)
     }
@@ -207,7 +195,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       setDeviceDirty(status)
       setShowDirtyReasons(false)
     } catch (err: any) {
-      alert(err.message || t('inspector.errMarkSynced'))
+      dialog.toast(err.message || t('inspector.errMarkSynced'), 'error')
     } finally {
       setIsMarkingSynced(false)
     }
@@ -239,15 +227,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   }
 
   // Check if selected is a hardware channel terminal
-  const selectedChannelInfo = project
-    ? (() => {
-        for (const dev of project.devices) {
-          const ch = dev.channels.find((c) => c.id === selectedBlockId)
-          if (ch) return { channel: ch, device: dev }
-        }
-        return null
-      })()
-    : null
+  const selectedChannelInfo = findSelectedChannelInfo(project, selectedBlockId)
 
   // Filter GAs generated by this block
   const blockGas: GroupAddress[] =
@@ -256,23 +236,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   const room = project?.rooms.find((r) => r.id === (selectedBlock?.room_id || selectedChannelInfo?.channel.room_id))
 
   // Find GA for selected channel terminal if wired
-  const channelGa = selectedChannelInfo && project ? (() => {
-    const ch = selectedChannelInfo.channel
-    const dev = selectedChannelInfo.device
-    const conn = project.connections.find(
-      (c) =>
-        c.from_node_id === ch.id ||
-        c.to_node_id === ch.id ||
-        (c.from_node_id === dev.id && (c.from_pin === `out-${ch.id}` || c.from_pin === 'out')) ||
-        (c.to_node_id === dev.id && (c.to_pin === `in-${ch.id}` || c.to_pin === 'in'))
-    )
-    if (!conn) return undefined
-    return project.group_addresses.find(
-      (g) =>
-        (g.origin_block_id === conn.from_node_id && g.origin_pin_name === conn.from_pin) ||
-        (g.origin_block_id === conn.to_node_id)
-    )
-  })() : undefined
+  const channelGa = findChannelGroupAddress(project, selectedChannelInfo)
 
   return (
     <>
@@ -317,15 +281,15 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             )}
             {selectedDevice && onDeleteDevice && (
               <button
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      t('sidebar.deleteDeviceConfirm', {
-                        name: selectedDevice.name,
-                        address: selectedDevice.individual_address,
-                      })
-                    )
-                  ) {
+                onClick={async () => {
+                  const ok = await dialog.confirm(
+                    t('sidebar.deleteDeviceConfirm', {
+                      name: selectedDevice.name,
+                      address: selectedDevice.individual_address,
+                    }),
+                    { destructive: true }
+                  )
+                  if (ok) {
                     onDeleteDevice(selectedDevice.id)
                   }
                 }}
@@ -518,19 +482,40 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     <div>
                       <label className="text-slate-400 text-[11px] block mb-1">{t('inspector.dimFadeTimeLabel')}</label>
                       <input
+                        key={`${selectedBlock.id}-fade_time_sec`}
                         type="number"
                         defaultValue={selectedBlock.parameters?.fade_time_sec ?? 1.5}
                         step="0.5"
+                        min="0"
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value)
+                          if (!Number.isNaN(val)) {
+                            onUpdateBlockParams(selectedBlock.id, {
+                              ...selectedBlock.parameters,
+                              fade_time_sec: val,
+                            })
+                          }
+                        }}
                         className="w-full bg-slate-800 border border-slate-700 rounded px-2.5 py-1 text-slate-200"
                       />
                     </div>
                     <div>
                       <label className="text-slate-400 text-[11px] block mb-1">{t('inspector.dimBrightnessLabel')}</label>
                       <input
+                        key={`${selectedBlock.id}-default_brightness`}
                         type="number"
                         defaultValue={selectedBlock.parameters?.default_brightness ?? 80}
                         min="1"
                         max="100"
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value)
+                          if (!Number.isNaN(val)) {
+                            onUpdateBlockParams(selectedBlock.id, {
+                              ...selectedBlock.parameters,
+                              default_brightness: val,
+                            })
+                          }
+                        }}
                         className="w-full bg-slate-800 border border-slate-700 rounded px-2.5 py-1 text-slate-200"
                       />
                     </div>
@@ -542,17 +527,39 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     <div>
                       <label className="text-slate-400 text-[11px] block mb-1">{t('inspector.blindTotalTimeLabel')}</label>
                       <input
+                        key={`${selectedBlock.id}-travel_time_sec`}
                         type="number"
                         defaultValue={selectedBlock.parameters?.travel_time_sec ?? 32}
+                        min="0"
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value)
+                          if (!Number.isNaN(val)) {
+                            onUpdateBlockParams(selectedBlock.id, {
+                              ...selectedBlock.parameters,
+                              travel_time_sec: val,
+                            })
+                          }
+                        }}
                         className="w-full bg-slate-800 border border-slate-700 rounded px-2.5 py-1 text-slate-200"
                       />
                     </div>
                     <div>
                       <label className="text-slate-400 text-[11px] block mb-1">{t('inspector.blindSlatTimeLabel')}</label>
                       <input
+                        key={`${selectedBlock.id}-slat_time_sec`}
                         type="number"
                         defaultValue={selectedBlock.parameters?.slat_time_sec ?? 2.5}
                         step="0.1"
+                        min="0"
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value)
+                          if (!Number.isNaN(val)) {
+                            onUpdateBlockParams(selectedBlock.id, {
+                              ...selectedBlock.parameters,
+                              slat_time_sec: val,
+                            })
+                          }
+                        }}
                         className="w-full bg-slate-800 border border-slate-700 rounded px-2.5 py-1 text-slate-200"
                       />
                     </div>
@@ -696,10 +703,13 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                                 break
                               }
                             }
-                            onUpdateDevice({
-                              ...selectedDevice,
-                              individual_address: `1.1.${freeNum}`,
-                            })
+                            onUpdateDevice(
+                              {
+                                ...selectedDevice,
+                                individual_address: `1.1.${freeNum}`,
+                              },
+                              true
+                            )
                           }}
                           className="text-[10px] bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 px-2 py-0.5 rounded font-semibold transition-colors"
                           title={t('inspector.autoAddressLine11Tooltip')}
@@ -1357,65 +1367,79 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     <div className="p-3 text-center text-slate-500 text-xs italic">
                       {t('inspector.noParamsAvailable')}
                     </div>
-                  ) : (
-                    selectedDevice.parameters
-                      .filter((p) => {
-                        const q = deviceParamSearch.toLowerCase().trim()
-                        return !q || p.id.toLowerCase().includes(q) || p.name.toLowerCase().includes(q) || p.text.toLowerCase().includes(q)
-                      })
-                      .slice(0, 30)
-                      .map((p) => {
-                        const val = paramEdits[p.id] !== undefined ? paramEdits[p.id] : p.value
-                        const paramLabel = (locale === 'en' && p.text_en) ? p.text_en : (p.text || p.name)
+                  ) : (() => {
+                    const filteredParams = selectedDevice.parameters.filter((p) => {
+                      const q = deviceParamSearch.toLowerCase().trim()
+                      return !q || p.id.toLowerCase().includes(q) || p.name.toLowerCase().includes(q) || p.text.toLowerCase().includes(q)
+                    })
+                    const visibleParams = showAllDeviceParams ? filteredParams : filteredParams.slice(0, 30)
+                    return (
+                      <>
+                        {visibleParams.map((p) => {
+                          const val = paramEdits[p.id] !== undefined ? paramEdits[p.id] : p.value
+                          const paramLabel = (locale === 'en' && p.text_en) ? p.text_en : (p.text || p.name)
 
-                        return (
-                          <div
-                            key={p.id}
-                            className="p-2 rounded-lg border border-slate-800 bg-slate-950/50 space-y-1 text-[11px]"
-                          >
-                            <div className="flex items-center justify-between text-slate-300 font-medium truncate" title={paramLabel}>
-                              <span className="truncate">{paramLabel}</span>
-                              <span className="text-[10px] text-slate-500 font-mono shrink-0">
-                                {t('inspector.defaultValAbbr')}: {p.default_value}
-                              </span>
+                          return (
+                            <div
+                              key={p.id}
+                              className="p-2 rounded-lg border border-slate-800 bg-slate-950/50 space-y-1 text-[11px]"
+                            >
+                              <div className="flex items-center justify-between text-slate-300 font-medium truncate" title={paramLabel}>
+                                <span className="truncate">{paramLabel}</span>
+                                <span className="text-[10px] text-slate-500 font-mono shrink-0">
+                                  {t('inspector.defaultValAbbr')}: {p.default_value}
+                                </span>
+                              </div>
+
+                              {p.enum_options && p.enum_options.length > 0 ? (
+                                <select
+                                  value={val}
+                                  onChange={(e) => setParamEdits((prev) => ({ ...prev, [p.id]: e.target.value }))}
+                                  className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-[11px] text-slate-200 outline-none focus:border-emerald-500"
+                                >
+                                  {p.enum_options.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                      {(locale === 'en' && opt.text_en) ? opt.text_en : opt.text}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : p.options && p.options.length > 0 ? (
+                                <select
+                                  value={val}
+                                  onChange={(e) => setParamEdits((prev) => ({ ...prev, [p.id]: e.target.value }))}
+                                  className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-[11px] text-slate-200 outline-none focus:border-emerald-500"
+                                >
+                                  {p.options.map((opt) => (
+                                    <option key={opt} value={opt}>
+                                      {opt}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <ParameterInputField
+                                  param={p}
+                                  value={val}
+                                  compact={true}
+                                  onChange={(newVal) => setParamEdits((prev) => ({ ...prev, [p.id]: newVal }))}
+                                />
+                              )}
                             </div>
-
-                            {p.enum_options && p.enum_options.length > 0 ? (
-                              <select
-                                value={val}
-                                onChange={(e) => setParamEdits((prev) => ({ ...prev, [p.id]: e.target.value }))}
-                                className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-[11px] text-slate-200 outline-none focus:border-emerald-500"
-                              >
-                                {p.enum_options.map((opt) => (
-                                  <option key={opt.value} value={opt.value}>
-                                    {(locale === 'en' && opt.text_en) ? opt.text_en : opt.text}
-                                  </option>
-                                ))}
-                              </select>
-                            ) : p.options && p.options.length > 0 ? (
-                              <select
-                                value={val}
-                                onChange={(e) => setParamEdits((prev) => ({ ...prev, [p.id]: e.target.value }))}
-                                className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-[11px] text-slate-200 outline-none focus:border-emerald-500"
-                              >
-                                {p.options.map((opt) => (
-                                  <option key={opt} value={opt}>
-                                    {opt}
-                                  </option>
-                                ))}
-                              </select>
-                            ) : (
-                              <ParameterInputField
-                                param={p}
-                                value={val}
-                                compact={true}
-                                onChange={(newVal) => setParamEdits((prev) => ({ ...prev, [p.id]: newVal }))}
-                              />
-                            )}
-                          </div>
-                        )
-                      })
-                  )}
+                          )
+                        })}
+                        {filteredParams.length > 30 && (
+                          <button
+                            type="button"
+                            onClick={() => setShowAllDeviceParams((prev) => !prev)}
+                            className="w-full py-1.5 px-2 rounded-lg border border-slate-800 bg-slate-950/60 hover:bg-slate-800 text-[11px] text-sky-400 font-medium transition-colors cursor-pointer"
+                          >
+                            {showAllDeviceParams
+                              ? t('common.showLessParams')
+                              : t('common.showMoreParams', { total: filteredParams.length })}
+                          </button>
+                        )}
+                      </>
+                    )
+                  })()}
                 </div>
               </div>
             )}
@@ -1437,15 +1461,15 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             {onDeleteDevice && (
               <button
                 type="button"
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      t('sidebar.deleteDeviceConfirm', {
-                        name: selectedDevice.name,
-                        address: selectedDevice.individual_address,
-                      })
-                    )
-                  ) {
+                onClick={async () => {
+                  const ok = await dialog.confirm(
+                    t('sidebar.deleteDeviceConfirm', {
+                      name: selectedDevice.name,
+                      address: selectedDevice.individual_address,
+                    }),
+                    { destructive: true }
+                  )
+                  if (ok) {
                     onDeleteDevice(selectedDevice.id)
                   }
                 }}

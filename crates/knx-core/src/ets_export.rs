@@ -7,8 +7,9 @@ use rsa::pkcs1v15::{SigningKey, VerifyingKey};
 use rsa::signature::{SignatureEncoding, Signer, Verifier};
 use rsa::{RsaPrivateKey, RsaPublicKey};
 use sha1::{Digest as Sha1Digest, Sha1};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Cursor, Read, Write};
+use std::path::Path;
 use uuid::Uuid;
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
@@ -312,10 +313,12 @@ impl EtsExporter {
 
                 for ga in gas {
                     // Sub group row: "Name", "1/1/10"
+                    let unfiltered_str = if ga.unfiltered { "True" } else { "False" };
                     csv.push_str(&format!(
-                        "\"{}\",\"{}\",\"False\",\"False\",\"{}\",\"DPST-{}\",\"Auto\"\n",
+                        "\"{}\",\"{}\",\"False\",\"{}\",\"{}\",\"DPST-{}\",\"Auto\"\n",
                         ga.name.replace('"', "\"\""),
                         ga.address,
+                        unfiltered_str,
                         ga.description.replace('"', "\"\""),
                         ga.dpt
                     ));
@@ -326,25 +329,93 @@ impl EtsExporter {
         csv
     }
 
+    /// Truncates a string to at most `max_chars` Unicode scalar values (UTF-8 char-boundary safe).
+    fn truncate_chars(s: &str, max_chars: usize) -> String {
+        s.chars().take(max_chars).collect()
+    }
+
+    /// Encodes a 6-byte KNX serial number (colon/dash/plain 12-hex or 6-byte Base64) as canonical
+    /// ETS Schema 23 `xs:base64Binary` (8 chars, e.g., `"00:83:7B:40:02:85"` -> `"AIN7QAKF"`).
+    /// Returns `None` if the input does not represent exactly 6 bytes.
+    pub fn encode_ets_serial_number(s: &str) -> Option<String> {
+        let trimmed = s.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        if let Some(bytes) = crate::knxnet_ip::parse_serial_number(trimmed) {
+            return Some(base64::engine::general_purpose::STANDARD.encode(bytes));
+        }
+        if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(trimmed) {
+            if bytes.len() == 6 {
+                return Some(base64::engine::general_purpose::STANDARD.encode(&bytes));
+            }
+        }
+        None
+    }
+
+    /// Allocates a project-wide unique `Puid` (> 0), honoring `preferred` if valid and unused,
+    /// and skipping any `reserved` pre-assigned Puids when advancing `counter`.
+    fn alloc_puid(
+        preferred: Option<u32>,
+        reserved: &HashSet<u32>,
+        used: &mut HashSet<u32>,
+        counter: &mut u32,
+        max_puid: &mut u32,
+    ) -> u32 {
+        if let Some(p) = preferred {
+            if p > 0 && !used.contains(&p) {
+                used.insert(p);
+                if p > *max_puid {
+                    *max_puid = p;
+                }
+                return p;
+            }
+        }
+        while *counter == 0 || reserved.contains(counter) || used.contains(counter) {
+            *counter += 1;
+        }
+        let p = *counter;
+        *counter += 1;
+        used.insert(p);
+        if p > *max_puid {
+            *max_puid = p;
+        }
+        p
+    }
+
     /// Converts a standard DPT string (e.g. "1.001", "1.008", "5.001", "9.001")
-    /// into official ETS Schema 23 format (e.g. "DPST-1-1", "DPST-1-8", "DPST-5-1")
+    /// into official ETS Schema 23 format (e.g. "DPST-1-1", "DPST-1-8", "DPST-5-1").
+    /// Returns an empty string when input is empty or invalid so optional attributes can be omitted.
     pub fn to_ets_dpst(dpt: &str) -> String {
         let clean = dpt.trim();
+        if clean.is_empty() || clean.eq_ignore_ascii_case("none") {
+            return String::new();
+        }
         if clean.starts_with("DPST-") {
-            return clean.to_string();
+            if clean.len() > "DPST-".len() {
+                return clean.to_string();
+            }
+            return String::new();
         }
         if let Some(rest) = clean.strip_prefix("DPT-") {
-            return format!("DPST-{}-1", rest);
+            if let Ok(main) = rest.parse::<u32>() {
+                return format!("DPST-{}-1", main);
+            }
+            return String::new();
         }
         if clean.contains('.') {
             let parts: Vec<&str> = clean.split('.').collect();
             if parts.len() >= 2 {
-                let main = parts[0].parse::<u32>().unwrap_or(1);
-                let sub = parts[1].parse::<u32>().unwrap_or(1);
-                return format!("DPST-{}-{}", main, sub);
+                if let (Ok(main), Ok(sub)) = (parts[0].parse::<u32>(), parts[1].parse::<u32>()) {
+                    return format!("DPST-{}-{}", main, sub);
+                }
             }
+            return String::new();
         }
-        "DPST-1-1".to_string()
+        if let Ok(main) = clean.parse::<u32>() {
+            return format!("DPST-{}-1", main);
+        }
+        String::new()
     }
 
     /// Generates ETS Schema 23 compliant XML installation document (0.xml)
@@ -355,25 +426,39 @@ impl EtsExporter {
 
     /// Generates ETS 6.2 XML Schema 23 compliant `project.xml`
     pub fn generate_project_xml(project: &Project, project_id: &str) -> String {
+        let (_, max_puid) = Self::generate_installation_0_xml_with_max_puid(project, project_id, None);
+        Self::generate_project_xml_with_last_used_puid(project, project_id, Some(max_puid))
+    }
+
+    /// Generates ETS 6.2 XML Schema 23 compliant `project.xml` with explicit `LastUsedPuid`
+    pub fn generate_project_xml_with_last_used_puid(
+        project: &Project,
+        project_id: &str,
+        last_used_puid_override: Option<u32>,
+    ) -> String {
         let now_iso = chrono::Utc::now().to_rfc3339();
         let mut xml = String::new();
         xml.push_str("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
         xml.push_str("<KNX xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" CreatedBy=\"ETS6\" ToolVersion=\"6.2.7302.0\" xmlns=\"http://knx.org/xml/project/23\">\n");
         xml.push_str(&format!("  <Project Id=\"{}\">\n", project_id));
 
-        let last_used_puid = project.ets_last_used_puid.unwrap_or(2000);
+        let last_used_puid = last_used_puid_override
+            .or(project.ets_last_used_puid)
+            .unwrap_or(1)
+            .max(1);
         let guid = project
             .ets_guid
             .clone()
             .unwrap_or_else(|| project.id.to_string());
+        let project_name_50 = Self::truncate_chars(&project.name, 50);
 
         xml.push_str(&format!(
             "    <ProjectInformation Name=\"{}\" GroupAddressStyle=\"ThreeLevel\" LastModified=\"{}\" ProjectStart=\"{}\" Comment=\"Erstellt mit KoNfiX\" CompletionStatus=\"Editing\" LastUsedPuid=\"{}\" Guid=\"{}\">\n",
-            escape(&project.name),
+            escape(&project_name_50),
             now_iso,
             now_iso,
             last_used_puid,
-            guid
+            escape(&guid)
         ));
 
         // ProjectTraces
@@ -400,23 +485,33 @@ impl EtsExporter {
         }
         xml.push_str("      </ProjectTraces>\n");
 
-        // Device certificates for KNX Data Secure devices
-        let mut certificates = project.ets_device_certificates.clone();
+        // Device certificates for KNX Data Secure devices (XSD:5882 requires 6-byte xs:base64Binary SerialNumber)
+        let mut certificates: Vec<DeviceCertificateInfo> = Vec::new();
+        for cert in &project.ets_device_certificates {
+            if let Some(b64_serial) = Self::encode_ets_serial_number(&cert.serial_number) {
+                if !certificates.iter().any(|c| c.serial_number == b64_serial) {
+                    certificates.push(DeviceCertificateInfo {
+                        serial_number: b64_serial,
+                        fdsk: cert.fdsk.clone(),
+                    });
+                }
+            }
+        }
         for dev in &project.devices {
             if let Some(ref sec) = dev.security {
                 if sec.is_secure_enabled {
                     if let Some(ref fdsk) = sec.fdsk {
-                        let serial = sec
-                            .serial_number
-                            .clone()
-                            .filter(|s| !s.trim().is_empty())
-                            .or_else(|| dev.order_number.clone())
-                            .unwrap_or_else(|| format!("SN-{}", dev.individual_address.replace('.', "-")));
-                        if !certificates.iter().any(|c| c.serial_number == serial) {
-                            certificates.push(DeviceCertificateInfo {
-                                serial_number: serial,
-                                fdsk: fdsk.clone(),
-                            });
+                        if !fdsk.trim().is_empty() {
+                            if let Some(ref raw_sn) = sec.serial_number {
+                                if let Some(b64_serial) = Self::encode_ets_serial_number(raw_sn) {
+                                    if !certificates.iter().any(|c| c.serial_number == b64_serial) {
+                                        certificates.push(DeviceCertificateInfo {
+                                            serial_number: b64_serial,
+                                            fdsk: fdsk.clone(),
+                                        });
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -426,11 +521,20 @@ impl EtsExporter {
         if !certificates.is_empty() {
             xml.push_str("      <DeviceCertificates>\n");
             for cert in &certificates {
-                xml.push_str(&format!(
-                    "        <DeviceCertificate SerialNumber=\"{}\" FDSK=\"{}\" />\n",
-                    escape(&cert.serial_number),
-                    escape(&cert.fdsk)
-                ));
+                let fdsk_trimmed = cert.fdsk.trim();
+                if fdsk_trimmed.is_empty() {
+                    xml.push_str(&format!(
+                        "        <DeviceCertificate SerialNumber=\"{}\" />\n",
+                        escape(&cert.serial_number),
+                    ));
+                } else {
+                    let fdsk_100 = Self::truncate_chars(fdsk_trimmed, 100);
+                    xml.push_str(&format!(
+                        "        <DeviceCertificate SerialNumber=\"{}\" FDSK=\"{}\" />\n",
+                        escape(&cert.serial_number),
+                        escape(&fdsk_100)
+                    ));
+                }
             }
             xml.push_str("      </DeviceCertificates>\n");
         }
@@ -453,7 +557,32 @@ impl EtsExporter {
         project_id: &str,
         catalog_index: Option<&HardwareCatalogIndex>,
     ) -> String {
+        Self::generate_installation_0_xml_with_max_puid(project, project_id, catalog_index).0
+    }
+
+    /// Generates ETS 6.2 XML Schema 23 compliant `0.xml` and returns `(xml, max_puid)`
+    pub fn generate_installation_0_xml_with_max_puid(
+        project: &Project,
+        project_id: &str,
+        catalog_index: Option<&HardwareCatalogIndex>,
+    ) -> (String, u32) {
         let mut puid_counter: u32 = 1;
+        let mut max_puid: u32 = 0;
+        let mut used_puids: HashSet<u32> = HashSet::new();
+        let mut reserved_puids: HashSet<u32> = HashSet::new();
+        for dev in &project.devices {
+            if let Some(p) = dev.ets_puid.filter(|&p| p > 0) {
+                reserved_puids.insert(p);
+            }
+        }
+        for ga in &project.group_addresses {
+            let ga_addr_u16 = ((ga.main as u16) << 11) | ((ga.middle as u16) << 8) | (ga.sub as u16);
+            if ga_addr_u16 > 0 {
+                if let Some(p) = ga.ets_puid.filter(|&p| p > 0) {
+                    reserved_puids.insert(p);
+                }
+            }
+        }
 
         // Group devices by area and line
         // Area number -> (Line number -> Vec<&KnxDevice>)
@@ -498,19 +627,47 @@ impl EtsExporter {
 
         // 1. Map GroupAddresses to unique XML IDs: Id="P-XXXX-0_GA-YYYY"
         // Also build reverse lookup: ga_uuid -> ga_xml_id, ga_addr_str -> ga_xml_id
+        let installation_prefix = format!("{}-0_", project_id);
         let mut ga_id_to_xml: HashMap<Uuid, String> = HashMap::new();
         let mut ga_addr_to_xml: HashMap<String, String> = HashMap::new();
+        let mut used_ga_xml_ids: HashSet<String> = HashSet::new();
 
         for (idx, ga) in project.group_addresses.iter().enumerate() {
-            let ga_xml_id = if let Some(ref gid) = ga.ets_ga_id {
-                if gid.starts_with("P-") {
-                    gid.clone()
+            let ga_addr_u16 = ((ga.main as u16) << 11) | ((ga.middle as u16) << 8) | (ga.sub as u16);
+            if ga_addr_u16 == 0 {
+                continue;
+            }
+            let candidate = if let Some(ref gid) = ga.ets_ga_id {
+                let gid_trimmed = gid.trim();
+                if gid_trimmed.is_empty() {
+                    format!("{}GA-{}", installation_prefix, idx + 1)
+                } else if gid_trimmed.starts_with(&installation_prefix) {
+                    gid_trimmed.to_string()
+                } else if gid_trimmed.starts_with("P-") {
+                    if let Some(pos) = gid_trimmed.find("-0_") {
+                        format!("{}{}", installation_prefix, &gid_trimmed[pos + 3..])
+                    } else {
+                        gid_trimmed.to_string()
+                    }
                 } else {
-                    format!("{}-0_{}", project_id, gid)
+                    format!("{}{}", installation_prefix, gid_trimmed)
                 }
             } else {
-                format!("{}-0_GA-{}", project_id, idx + 1)
+                format!("{}GA-{}", installation_prefix, idx + 1)
             };
+            let ga_xml_id = if used_ga_xml_ids.contains(&candidate) {
+                let mut suffix = idx + 1;
+                loop {
+                    let alt = format!("{}GA-{}", installation_prefix, suffix);
+                    if !used_ga_xml_ids.contains(&alt) {
+                        break alt;
+                    }
+                    suffix += 1;
+                }
+            } else {
+                candidate
+            };
+            used_ga_xml_ids.insert(ga_xml_id.clone());
             ga_id_to_xml.insert(ga.id, ga_xml_id.clone());
             ga_addr_to_xml.insert(ga.address.clone(), ga_xml_id);
         }
@@ -520,12 +677,25 @@ impl EtsExporter {
 
         // Track Device UUID to generated Device XML ID for <Locations>
         let mut dev_uuid_to_xml_id: HashMap<Uuid, String> = HashMap::new();
+        let mut used_dev_xml_ids: HashSet<String> = project
+            .devices
+            .iter()
+            .filter_map(|d| d.ets_device_id.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                if s.starts_with("P-") {
+                    s.to_string()
+                } else {
+                    format!("{}{}", installation_prefix, s)
+                }
+            })
+            .collect();
 
         for (area_num, lines_map) in &area_line_devices {
             let area_xml_id = format!("{}-0_A-{}", project_id, area_num);
             let area_name = format!("Bereich {}", area_num);
-            let area_puid = puid_counter;
-            puid_counter += 1;
+            let area_puid = Self::alloc_puid(None, &reserved_puids, &mut used_puids, &mut puid_counter, &mut max_puid);
 
             xml.push_str(&format!(
                 "          <Area Id=\"{}\" Address=\"{}\" Name=\"{}\" Puid=\"{}\">\n",
@@ -539,12 +709,10 @@ impl EtsExporter {
                 } else {
                     format!("Linie {}.{} TP", area_num, line_num)
                 };
-                let line_puid = puid_counter;
-                puid_counter += 1;
+                let line_puid = Self::alloc_puid(None, &reserved_puids, &mut used_puids, &mut puid_counter, &mut max_puid);
 
                 let segment_xml_id = format!("{}-0_S-{}-{}", project_id, area_num, line_num);
-                let segment_puid = puid_counter;
-                puid_counter += 1;
+                let segment_puid = Self::alloc_puid(None, &reserved_puids, &mut used_puids, &mut puid_counter, &mut max_puid);
 
                 xml.push_str(&format!(
                     "            <Line Id=\"{}\" Address=\"{}\" Name=\"{}\" Puid=\"{}\">\n",
@@ -558,18 +726,25 @@ impl EtsExporter {
                 for (d_idx, dev) in devs.iter().enumerate() {
                     let parts: Vec<&str> = dev.individual_address.split('.').collect();
                     let host_addr = parts.get(2).and_then(|s| s.parse::<u8>().ok()).unwrap_or((d_idx + 1) as u8);
-                    let dev_puid = dev.ets_puid.unwrap_or(puid_counter);
-                    let dev_xml_id = if let Some(ref did) = dev.ets_device_id {
+                    let dev_puid = Self::alloc_puid(dev.ets_puid, &reserved_puids, &mut used_puids, &mut puid_counter, &mut max_puid);
+                    let dev_xml_id = if let Some(ref did) = dev.ets_device_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                         if did.starts_with("P-") {
-                            did.clone()
+                            did.to_string()
                         } else {
-                            format!("{}-0_{}", project_id, did)
+                            format!("{}{}", installation_prefix, did)
                         }
                     } else {
-                        format!("{}-0_DI-{}", project_id, puid_counter)
+                        let mut suffix = dev_puid;
+                        loop {
+                            let cand = format!("{}DI-{}", installation_prefix, suffix);
+                            if !used_dev_xml_ids.contains(&cand) {
+                                used_dev_xml_ids.insert(cand.clone());
+                                break cand;
+                            }
+                            suffix += 1;
+                        }
                     };
                     dev_uuid_to_xml_id.insert(dev.id, dev_xml_id.clone());
-                    puid_counter += 1;
 
                     let (resolved_prod, resolved_h2p) = if let Some(cat) = catalog_index {
                         cat.resolve_device_refs(dev)
@@ -609,7 +784,7 @@ impl EtsExporter {
                         "                <DeviceInstance Id=\"{}\" Address=\"{}\" Name=\"{}\" ProductRefId=\"{}\" Hardware2ProgramRefId=\"{}\" Puid=\"{}\"{}>\n",
                         dev_xml_id,
                         host_addr,
-                        escape(&dev.name),
+                        escape(&Self::truncate_chars(&dev.name, 255)),
                         escape(&product_ref),
                         escape(&h2p_ref),
                         dev_puid,
@@ -633,24 +808,28 @@ impl EtsExporter {
                     if !dev.communication_objects.is_empty() {
                         xml.push_str("                  <ComObjectInstanceRefs>\n");
                         for co in &dev.communication_objects {
-                            // Collect linked GAs for this KO
-                            let mut linked_ga_xmls = Vec::new();
+                            // Collect linked GAs for this KO (only emit RELIDREF when GA Id starts with {project_id}-0_)
+                            let mut linked_ga_xmls: Vec<String> = Vec::new();
+                            let mut add_link = |xml_id: &str| {
+                                if let Some(rel_id) = xml_id.strip_prefix(&installation_prefix) {
+                                    if !rel_id.is_empty() && !rel_id.chars().any(|c| c.is_whitespace()) {
+                                        let rel_str = rel_id.to_string();
+                                        if !linked_ga_xmls.contains(&rel_str) {
+                                            linked_ga_xmls.push(rel_str);
+                                        }
+                                    }
+                                }
+                            };
 
                             for ga_addr in &co.group_addresses {
                                 if let Some(xml_id) = ga_addr_to_xml.get(ga_addr) {
-                                    let rel_id = xml_id.split('_').next_back().unwrap_or(xml_id);
-                                    if !linked_ga_xmls.contains(&rel_id.to_string()) {
-                                        linked_ga_xmls.push(rel_id.to_string());
-                                    }
+                                    add_link(xml_id);
                                 }
                             }
 
                             for ga_id in &co.group_address_ids {
                                 if let Some(xml_id) = ga_id_to_xml.get(ga_id) {
-                                    let rel_id = xml_id.split('_').next_back().unwrap_or(xml_id);
-                                    if !linked_ga_xmls.contains(&rel_id.to_string()) {
-                                        linked_ga_xmls.push(rel_id.to_string());
-                                    }
+                                    add_link(xml_id);
                                 }
                             }
 
@@ -660,8 +839,9 @@ impl EtsExporter {
                                 String::new()
                             };
 
-                            let dpst_attr = if !co.dpt.is_empty() {
-                                format!(" DatapointType=\"{}\"", Self::to_ets_dpst(&co.dpt))
+                            let dpst = Self::to_ets_dpst(&co.dpt);
+                            let dpst_attr = if !dpst.is_empty() {
+                                format!(" DatapointType=\"{}\"", escape(&dpst))
                             } else {
                                 String::new()
                             };
@@ -719,14 +899,13 @@ impl EtsExporter {
             .first()
             .map(|b| b.name.as_str())
             .unwrap_or("Gebäude");
-        let bldg_puid = puid_counter;
+        let bldg_puid = Self::alloc_puid(None, &reserved_puids, &mut used_puids, &mut puid_counter, &mut max_puid);
         let bldg_xml_id = format!("{}-0_BP-{}", project_id, bldg_puid);
-        puid_counter += 1;
 
         xml.push_str(&format!(
             "          <Space Type=\"Building\" Id=\"{}\" Name=\"{}\" Puid=\"{}\">\n",
             bldg_xml_id,
-            escape(building_name),
+            escape(&Self::truncate_chars(building_name, 255)),
             bldg_puid
         ));
 
@@ -738,9 +917,8 @@ impl EtsExporter {
 
         if project.floors.is_empty() {
             // Default floor
-            let floor_puid = puid_counter;
+            let floor_puid = Self::alloc_puid(None, &reserved_puids, &mut used_puids, &mut puid_counter, &mut max_puid);
             let floor_xml_id = format!("{}-0_BP-{}", project_id, floor_puid);
-            puid_counter += 1;
             xml.push_str(&format!(
                 "            <Space Type=\"Floor\" Id=\"{}\" Name=\"Erdgeschoss\" Puid=\"{}\">\n",
                 floor_xml_id,
@@ -748,13 +926,12 @@ impl EtsExporter {
             ));
 
             for room in &project.rooms {
-                let room_puid = puid_counter;
+                let room_puid = Self::alloc_puid(None, &reserved_puids, &mut used_puids, &mut puid_counter, &mut max_puid);
                 let room_xml_id = format!("{}-0_BP-{}", project_id, room_puid);
-                puid_counter += 1;
                 xml.push_str(&format!(
                     "              <Space Type=\"Room\" Id=\"{}\" Name=\"{}\" Puid=\"{}\">\n",
                     room_xml_id,
-                    escape(&room.name),
+                    escape(&Self::truncate_chars(&room.name, 255)),
                     room_puid
                 ));
 
@@ -776,27 +953,25 @@ impl EtsExporter {
             xml.push_str("            </Space>\n");
         } else {
             for floor in &project.floors {
-                let floor_puid = puid_counter;
+                let floor_puid = Self::alloc_puid(None, &reserved_puids, &mut used_puids, &mut puid_counter, &mut max_puid);
                 let floor_xml_id = format!("{}-0_BP-{}", project_id, floor_puid);
-                puid_counter += 1;
 
                 xml.push_str(&format!(
                     "            <Space Type=\"Floor\" Id=\"{}\" Name=\"{}\" Puid=\"{}\">\n",
                     floor_xml_id,
-                    escape(&floor.name),
+                    escape(&Self::truncate_chars(&floor.name, 255)),
                     floor_puid
                 ));
 
                 if let Some(rooms) = rooms_by_floor.get(&floor.id) {
                     for room in rooms {
-                        let room_puid = puid_counter;
+                        let room_puid = Self::alloc_puid(None, &reserved_puids, &mut used_puids, &mut puid_counter, &mut max_puid);
                         let room_xml_id = format!("{}-0_BP-{}", project_id, room_puid);
-                        puid_counter += 1;
 
                         xml.push_str(&format!(
                             "              <Space Type=\"Room\" Id=\"{}\" Name=\"{}\" Puid=\"{}\">\n",
                             room_xml_id,
-                            escape(&room.name),
+                            escape(&Self::truncate_chars(&room.name, 255)),
                             room_puid
                         ));
 
@@ -828,6 +1003,10 @@ impl EtsExporter {
 
         let mut main_map: BTreeMap<u8, BTreeMap<u8, Vec<&GroupAddress>>> = BTreeMap::new();
         for ga in &project.group_addresses {
+            let ga_addr_u16 = ((ga.main as u16) << 11) | ((ga.middle as u16) << 8) | (ga.sub as u16);
+            if ga_addr_u16 == 0 {
+                continue;
+            }
             main_map
                 .entry(ga.main)
                 .or_default()
@@ -837,8 +1016,7 @@ impl EtsExporter {
         }
 
         for (main, mid_map) in main_map {
-            let main_puid = puid_counter;
-            puid_counter += 1;
+            let main_puid = Self::alloc_puid(None, &reserved_puids, &mut used_puids, &mut puid_counter, &mut max_puid);
 
             let main_xml_id = format!("{}-0_GR-{}", project_id, main_puid);
             let (range_start, range_end) = if main == 0 {
@@ -861,12 +1039,12 @@ impl EtsExporter {
             ));
 
             for (mid, gas) in mid_map {
-                let mid_puid = puid_counter;
-                puid_counter += 1;
+                let mid_puid = Self::alloc_puid(None, &reserved_puids, &mut used_puids, &mut puid_counter, &mut max_puid);
 
                 let mid_xml_id = format!("{}-0_GR-{}", project_id, mid_puid);
-                let mid_start = (main as u16) * 2048 + (mid as u16) * 256;
-                let mid_end = mid_start + 255;
+                let raw_mid_start = (main as u16) * 2048 + (mid as u16) * 256;
+                let mid_start = raw_mid_start.max(1);
+                let mid_end = raw_mid_start + 255;
 
                 let mid_name = match mid {
                     1 => "Beleuchtung".to_string(),
@@ -881,8 +1059,7 @@ impl EtsExporter {
                 ));
 
                 for ga in gas {
-                    let ga_puid = puid_counter;
-                    puid_counter += 1;
+                    let ga_puid = Self::alloc_puid(ga.ets_puid, &reserved_puids, &mut used_puids, &mut puid_counter, &mut max_puid);
 
                     let ga_xml_id = ga_id_to_xml
                         .get(&ga.id)
@@ -891,13 +1068,25 @@ impl EtsExporter {
 
                     let ga_addr_u16 = ((ga.main as u16) << 11) | ((ga.middle as u16) << 8) | (ga.sub as u16);
                     let dpst = Self::to_ets_dpst(&ga.dpt);
+                    let dpst_first = dpst.split_whitespace().next().unwrap_or("");
+                    let dpst_attr = if !dpst_first.is_empty() {
+                        format!(" DatapointType=\"{}\"", escape(dpst_first))
+                    } else {
+                        String::new()
+                    };
+                    let unfiltered_attr = if ga.unfiltered {
+                        " Unfiltered=\"true\""
+                    } else {
+                        ""
+                    };
 
                     xml.push_str(&format!(
-                        "                <GroupAddress Id=\"{}\" Address=\"{}\" Name=\"{}\" DatapointType=\"{}\" Description=\"{}\" Puid=\"{}\" />\n",
+                        "                <GroupAddress Id=\"{}\" Address=\"{}\" Name=\"{}\"{}{} Description=\"{}\" Puid=\"{}\" />\n",
                         ga_xml_id,
                         ga_addr_u16,
-                        escape(&ga.name),
-                        dpst,
+                        escape(&Self::truncate_chars(&ga.name, 255)),
+                        unfiltered_attr,
+                        dpst_attr,
                         escape(&ga.description),
                         ga_puid
                     ));
@@ -917,71 +1106,31 @@ impl EtsExporter {
         xml.push_str("  </Project>\n");
         xml.push_str("</KNX>\n");
 
-        xml
+        (xml, max_puid)
     }
 
     /// Bundles `0.xml` and `project.xml` into the inner `P-XXXX.zip`.
-    /// If password is provided, uses 7z command line to create AES-256 encrypted zip with PBKDF2 key.
+    /// If password is provided, uses pure-Rust AES-256 ZIP encryption with the ETS6 PBKDF2-derived key
+    /// and fails loudly if encryption fails (never falls back to plaintext).
     pub fn create_inner_project_zip(
         xml_0: &str,
         project_xml: &str,
         password: Option<&str>,
     ) -> Result<Vec<u8>, String> {
-        if let Some(pwd) = password {
-            if !pwd.trim().is_empty() {
-                // Derive ETS6 PBKDF2 Key
-                let derived_key = crate::ets_import::derive_ets6_key(pwd.trim());
-
-                let temp_dir = std::env::temp_dir();
-                let run_id = Uuid::new_v4();
-                let sub_dir = temp_dir.join(format!("knx_export_{}", run_id));
-                std::fs::create_dir_all(&sub_dir)
-                    .map_err(|e| format!("Fehler beim Erstellen des Temp-Verzeichnisses: {}", e))?;
-
-                let f0_path = sub_dir.join("0.xml");
-                let fp_path = sub_dir.join("project.xml");
-                let out_zip = temp_dir.join(format!("p_{}.zip", run_id));
-
-                std::fs::write(&f0_path, xml_0)
-                    .map_err(|e| format!("Fehler beim Schreiben von 0.xml: {}", e))?;
-                std::fs::write(&fp_path, project_xml)
-                    .map_err(|e| format!("Fehler beim Schreiben von project.xml: {}", e))?;
-
-                // 7z a -tzip -mem=AES256 -p<derived_key> out.zip 0.xml project.xml
-                let status = std::process::Command::new("7z")
-                    .current_dir(&sub_dir)
-                    .arg("a")
-                    .arg("-tzip")
-                    .arg("-mem=AES256")
-                    .arg(format!("-p{}", derived_key))
-                    .arg(&out_zip)
-                    .arg("0.xml")
-                    .arg("project.xml")
-                    .output();
-
-                let _ = std::fs::remove_dir_all(&sub_dir);
-
-                match status {
-                    Ok(out) if out.status.success() && out_zip.exists() => {
-                        let bytes = std::fs::read(&out_zip)
-                            .map_err(|e| format!("Fehler beim Lesen des verschlüsselten ZIPs: {}", e))?;
-                        let _ = std::fs::remove_file(out_zip);
-                        return Ok(bytes);
-                    }
-                    _ => {
-                        let _ = std::fs::remove_file(&out_zip);
-                        // Fallback: proceed to unencrypted in-memory
-                    }
-                }
-            }
-        }
-
-        // Unencrypted In-Memory ZIP
         let mut buf = Vec::new();
         {
             let mut writer = ZipWriter::new(Cursor::new(&mut buf));
-            let options = SimpleFileOptions::default()
+            let base_options = SimpleFileOptions::default()
                 .compression_method(zip::CompressionMethod::Deflated);
+
+            let derived_key = password
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .map(crate::ets_import::derive_ets6_key);
+            let options = match derived_key.as_deref() {
+                Some(key) => base_options.with_aes_encryption(zip::AesMode::Aes256, key),
+                None => base_options,
+            };
 
             writer
                 .start_file("0.xml", options)
@@ -1005,24 +1154,13 @@ impl EtsExporter {
         Ok(buf)
     }
 
-    /// Parses an RSA private key from PEM (PKCS#1, PKCS#8), raw Base64/Hex DER, or a local file path.
+    /// Parses an RSA private key from PEM (PKCS#1, PKCS#8) or raw Base64/Hex DER text.
+    /// Does NOT probe or read the local filesystem (use `parse_rsa_private_key_file` for file paths).
     /// Used to sign project manifests using PKCS#1 v1.5 and SHA-1 for ETS 6.2 compatibility.
     pub fn parse_rsa_private_key(key_str: &str) -> Result<RsaPrivateKey, String> {
         let trimmed = key_str.trim();
         if trimmed.is_empty() {
             return Err("Signierschlüssel ist leer".to_string());
-        }
-
-        // Support reading from a local file path if specified
-        let key_text = if std::path::Path::new(trimmed).is_file() {
-            std::fs::read_to_string(trimmed)
-                .map_err(|e| format!("Fehler beim Lesen der Schlüsseldatei '{}': {}", trimmed, e))?
-        } else {
-            trimmed.to_string()
-        };
-        let trimmed = key_text.trim();
-        if trimmed.is_empty() {
-            return Err("Signierschlüsseldatei ist leer".to_string());
         }
         if trimmed.len() > 64 * 1024 {
             return Err("Signierschlüssel überschreitet die maximale Größe von 64 KB".to_string());
@@ -1097,6 +1235,13 @@ impl EtsExporter {
         }
 
         Err("RSA-Private-Key konnte aus den Daten nicht geladen werden (weder PKCS#8 noch PKCS#1)".to_string())
+    }
+
+    /// Reads an RSA private key from an explicit local file path (for CLI/tests only).
+    pub fn parse_rsa_private_key_file(path: &Path) -> Result<RsaPrivateKey, String> {
+        let key_text = std::fs::read_to_string(path)
+            .map_err(|e| format!("Fehler beim Lesen der Schlüsseldatei '{}': {}", path.display(), e))?;
+        Self::parse_rsa_private_key(&key_text)
     }
 
     /// Computes the Base64-encoded SHA-1 content hash of an uncompressed file entry (ETS `EntryWrapperStream.CreateContentHash`).
@@ -1205,8 +1350,8 @@ impl EtsExporter {
 
         let catalog_index = asset_bundle.as_ref().map(|b| HardwareCatalogIndex::from_assets(b));
 
-        let xml_0 = Self::generate_installation_0_xml_with_catalog(project, project_id, catalog_index.as_ref());
-        let project_xml = Self::generate_project_xml(project, project_id);
+        let (xml_0, max_puid) = Self::generate_installation_0_xml_with_max_puid(project, project_id, catalog_index.as_ref());
+        let project_xml = Self::generate_project_xml_with_last_used_puid(project, project_id, Some(max_puid));
 
         let is_password_protected = password
             .map(|p| !p.trim().is_empty())
@@ -1831,8 +1976,18 @@ mod tests {
         let temp_file = std::env::temp_dir().join(format!("test_key_{}.pem", uuid::Uuid::new_v4()));
         std::fs::write(&temp_file, pem_str).expect("write temp key");
 
-        let parsed = EtsExporter::parse_rsa_private_key(&temp_file.to_string_lossy())
-            .expect("Must parse private key from file path");
+        // parse_rsa_private_key must NOT probe or read local file paths
+        assert!(
+            EtsExporter::parse_rsa_private_key(&temp_file.to_string_lossy()).is_err(),
+            "parse_rsa_private_key must reject local file paths"
+        );
+        assert!(
+            EtsExporter::parse_rsa_private_key("/etc/passwd").is_err(),
+            "parse_rsa_private_key must not read /etc/passwd"
+        );
+
+        let parsed = EtsExporter::parse_rsa_private_key_file(&temp_file)
+            .expect("parse_rsa_private_key_file must parse private key from explicit path");
         assert_eq!(parsed.n(), priv_key.n(), "Modulus must match original key");
 
         let _ = std::fs::remove_file(temp_file);

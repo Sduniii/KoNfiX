@@ -27,9 +27,10 @@ import {
   fetchStorageView,
   saveStorageView,
   sendKnxTelegram,
-  DeviceKoLinksDelta,
 } from './services/api'
 import { useBusConnection, subscribeTelegram } from './services/useBusMonitor'
+import { setLiveBlockStateImmediate, getLiveBlockStateSnapshot } from './services/liveBusStore'
+import { applyDeviceKoLinks, syncLiveBlocksFromTelegram } from './utils/projectLiveSync'
 import { Header } from './components/layout/Header'
 import { RoomTabBar } from './components/layout/RoomTabBar'
 import { LeftSidebar } from './components/sidebar/LeftSidebar'
@@ -40,6 +41,7 @@ import { MobileBottomNav } from './components/layout/MobileBottomNav'
 import { ErrorBoundary } from './components/common/ErrorBoundary'
 import { Loader2 } from 'lucide-react'
 import { useTranslation } from './i18n/I18nContext'
+import { useDialog } from './components/ui/dialogContext'
 
 // On-demand lazy-loaded workspaces and modals for optimal initial bundle size
 const AddDeviceModal = React.lazy(() => import('./components/devices/AddDeviceModal').then(m => ({ default: m.AddDeviceModal })))
@@ -58,44 +60,6 @@ const OpenProjectModal = React.lazy(() => import('./components/storage/OpenProje
 const StorageSettingsModal = React.lazy(() => import('./components/storage/StorageSettingsModal').then(m => ({ default: m.StorageSettingsModal })))
 const ProjectCompareModal = React.lazy(() => import('./components/compare/ProjectCompareModal').then(m => ({ default: m.ProjectCompareModal })))
 
-function applyDeviceKoLinks(devices: KnxDevice[], links?: DeviceKoLinksDelta[]): KnxDevice[] {
-  if (!links) return devices
-  const byDevice = new Map<string, Map<number, DeviceKoLinksDelta>>()
-  for (const link of links) {
-    let inner = byDevice.get(link.device_id)
-    if (!inner) {
-      inner = new Map()
-      byDevice.set(link.device_id, inner)
-    }
-    inner.set(link.ko_number, link)
-  }
-
-  let anyDeviceChanged = false
-  const nextDevices = devices.map((dev) => {
-    if (!dev.communication_objects) return dev
-    const devLinks = byDevice.get(dev.id)
-    let koChanged = false
-    const nextKos = dev.communication_objects.map((ko) => {
-      const link = devLinks?.get(ko.number)
-      const nextAddrs = link ? link.group_addresses : []
-      const nextIds = link ? link.group_address_ids : []
-      const sameAddrs =
-        (ko.group_addresses?.length ?? 0) === nextAddrs.length &&
-        nextAddrs.every((a, idx) => ko.group_addresses[idx] === a)
-      const sameIds =
-        (ko.group_address_ids?.length ?? 0) === nextIds.length &&
-        nextIds.every((id, idx) => ko.group_address_ids[idx] === id)
-      if (sameAddrs && sameIds) return ko
-      koChanged = true
-      return { ...ko, group_addresses: nextAddrs, group_address_ids: nextIds }
-    })
-    if (!koChanged) return dev
-    anyDeviceChanged = true
-    return { ...dev, communication_objects: nextKos }
-  })
-  return anyDeviceChanged ? nextDevices : devices
-}
-
 function WorkspaceFallback({ label }: { label: string }) {
   const { t } = useTranslation()
   return (
@@ -108,6 +72,7 @@ function WorkspaceFallback({ label }: { label: string }) {
 
 export function App() {
   const { t } = useTranslation()
+  const dialog = useDialog()
   const [project, setProject] = useState<Project | null>(null)
   const [appVersion, setAppVersion] = useState<string | null>(null)
   const [activeWorkspace, setActiveWorkspace] = useState<'canvas' | 'topology' | 'diagnostics' | 'floorplan'>(() => {
@@ -127,13 +92,20 @@ export function App() {
   const [roomViewports, setRoomViewports] = useState<Record<string, { x: number; y: number; zoom: number }>>({})
 
   const projectRef = React.useRef(project)
-  projectRef.current = project
-
   const portalPositionsRef = React.useRef(portalPositions)
-  portalPositionsRef.current = portalPositions
-
   const roomViewportsRef = React.useRef(roomViewports)
-  roomViewportsRef.current = roomViewports
+
+  useEffect(() => {
+    projectRef.current = project
+  }, [project])
+
+  useEffect(() => {
+    portalPositionsRef.current = portalPositions
+  }, [portalPositions])
+
+  useEffect(() => {
+    roomViewportsRef.current = roomViewports
+  }, [roomViewports])
 
   const [mixerBlock, setMixerBlock] = useState<FunctionBlock | null>(null)
   const [isAddDeviceModalOpen, setIsAddDeviceModalOpen] = useState<boolean>(false)
@@ -218,21 +190,6 @@ export function App() {
     },
     [flushPendingPositions]
   )
-
-  const debouncedSaveProject = useCallback(() => {
-    if (saveTimeoutRef.current) {
-      clearTimeout(saveTimeoutRef.current)
-    }
-    saveTimeoutRef.current = setTimeout(async () => {
-      if (projectRef.current) {
-        try {
-          await updateProject(projectRef.current)
-        } catch (err) {
-          console.error('Failed to auto-save project state:', err)
-        }
-      }
-    }, 350)
-  }, [])
 
   // Debounced save of view state (viewports, portal positions, active workspace)
   const viewSaveTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -445,8 +402,13 @@ export function App() {
     if (newProject.name) {
       fetchStorageView(newProject.name).then((view) => {
         if (view) {
-          if (view.active_workspace && ['canvas', 'topology', 'diagnostics'].includes(view.active_workspace)) {
-            setActiveWorkspace(view.active_workspace as 'canvas' | 'topology' | 'diagnostics')
+          if (
+            view.active_workspace &&
+            ['canvas', 'topology', 'diagnostics', 'floorplan'].includes(view.active_workspace)
+          ) {
+            setActiveWorkspace(
+              view.active_workspace as 'canvas' | 'topology' | 'diagnostics' | 'floorplan'
+            )
           }
           if (view.selected_room_id && newProject.rooms.some((r) => r.id === view.selected_room_id)) {
             setSelectedRoomId(view.selected_room_id)
@@ -488,90 +450,10 @@ export function App() {
     gaByAddressRef.current = map
   }, [project?.group_addresses])
 
-  // Live Bus Telegram synchronization: update block states in real-time on every incoming telegram
+  // Live Bus Telegram synchronization: update selective live store without rebuilding FlowCanvas project graph
   useEffect(() => {
     return subscribeTelegram((latest) => {
-      if (!latest || !latest.destination) return
-      const ga = gaByAddressRef.current.get(latest.destination)
-      if (!ga) return
-
-      setProject((prev) => {
-        if (!prev) return prev
-        let hasChange = false
-        const nextBlocks = prev.blocks.map((block) => {
-          const hasMatchingInput = block.inputs.some((p) => p.group_address_id === ga.id)
-          const hasMatchingOutput = block.outputs.some((p) => p.group_address_id === ga.id)
-
-          if (!hasMatchingInput && !hasMatchingOutput) return block
-
-          const valStr = latest.value_formatted.toLowerCase().trim()
-          const numVal = parseFloat(valStr)
-          const isNumeric = !isNaN(numVal)
-
-          if (block.block_type === 'BlindController') {
-            if (valStr.includes('%') || (isNumeric && numVal >= 0 && numVal <= 100 && !valStr.includes('c'))) {
-              if (block.state?.position === numVal) return block
-              hasChange = true
-              return {
-                ...block,
-                state: { ...block.state, position: numVal, current_position: numVal },
-              }
-            } else if (valStr === '1' || valStr === 'true' || valStr === 'ein' || valStr.includes('ab') || valStr.includes('auf')) {
-              const isDown = ga.name.toLowerCase().includes('ab')
-              if (block.state?.is_moving === true && block.state?.direction === (isDown ? 'down' : 'up')) return block
-              hasChange = true
-              return {
-                ...block,
-                state: { ...block.state, is_moving: true, direction: isDown ? 'down' : 'up' },
-              }
-            } else if (valStr === '0' || valStr === 'false' || valStr === 'aus' || valStr.includes('stopp')) {
-              if (block.state?.is_moving === false) return block
-              hasChange = true
-              return {
-                ...block,
-                state: { ...block.state, is_moving: false },
-              }
-            }
-          } else if (block.block_type === 'LightController') {
-            if (valStr === '1' || valStr === 'true' || valStr === 'ein' || valStr === 'on') {
-              if (block.state?.is_on === true) return block
-              hasChange = true
-              return {
-                ...block,
-                state: { ...block.state, is_on: true, brightness: block.state?.brightness || 100 },
-              }
-            } else if (valStr === '0' || valStr === 'false' || valStr === 'aus' || valStr === 'off') {
-              if (block.state?.is_on === false) return block
-              hasChange = true
-              return {
-                ...block,
-                state: { ...block.state, is_on: false },
-              }
-            } else if (isNumeric) {
-              const targetOn = numVal > 0
-              if (block.state?.brightness === numVal && block.state?.is_on === targetOn) return block
-              hasChange = true
-              return {
-                ...block,
-                state: { ...block.state, is_on: targetOn, brightness: numVal },
-              }
-            }
-          } else if (block.block_type === 'ClimateController') {
-            if (isNumeric) {
-              if (block.state?.current_temp === numVal) return block
-              hasChange = true
-              return {
-                ...block,
-                state: { ...block.state, current_temp: numVal },
-              }
-            }
-          }
-          return block
-        })
-
-        if (!hasChange) return prev
-        return { ...prev, blocks: nextBlocks }
-      })
+      syncLiveBlocksFromTelegram(latest, gaByAddressRef.current, projectRef.current)
     })
   }, [])
 
@@ -607,7 +489,22 @@ export function App() {
       try {
         await simulateAction(blockId, pin, value)
 
-        // Optimistically update block state in UI
+        // Optimistically update live store and block state in UI
+        const targetBlock = projectRef.current?.blocks.find((b) => b.id === blockId)
+        if (targetBlock) {
+          const curLive = getLiveBlockStateSnapshot(blockId) ?? targetBlock.state ?? {}
+          if (targetBlock.block_type === 'LightController') {
+            const currentOn = curLive.is_on ?? false
+            const newOn = pin === 't' ? !currentOn : value > 0
+            const newBrightness = pin === 'val' ? value : newOn ? 100 : 0
+            setLiveBlockStateImmediate(blockId, { is_on: newOn, brightness: newBrightness })
+          } else if (targetBlock.block_type === 'BlindController') {
+            setLiveBlockStateImmediate(blockId, { position: value })
+          } else if (targetBlock.block_type === 'ClimateController') {
+            setLiveBlockStateImmediate(blockId, { target_temp: value })
+          }
+        }
+
         setProject((prev) => {
           if (!prev) return prev
           return {
@@ -1206,9 +1103,9 @@ export function App() {
     []
   )
 
-  // Update device in project (e.g. from KO link or parameter change)
+  // Update device in project (e.g. from KO link, parameter change, or auto-assign IA)
   const handleUpdateDevice = useCallback(
-    (updatedDevice: KnxDevice) => {
+    async (updatedDevice: KnxDevice, persist = false) => {
       setProject((prev) => {
         if (!prev) return prev
         const updatedProject: Project = {
@@ -1221,8 +1118,50 @@ export function App() {
       if (deviceForKoModal?.id === updatedDevice.id) {
         setDeviceForKoModal(updatedDevice)
       }
+      if (persist && projectRef.current) {
+        const updatedProject: Project = {
+          ...projectRef.current,
+          devices: projectRef.current.devices.map((d) =>
+            d.id === updatedDevice.id ? updatedDevice : d
+          ),
+        }
+        projectRef.current = updatedProject
+        try {
+          const saved = await updateProject(updatedProject)
+          projectRef.current = saved
+          setProject(saved)
+        } catch (err) {
+          console.error('Failed to persist device update:', err)
+        }
+      }
     },
     [deviceForKoModal]
+  )
+
+  // Update function block parameters in project and persist
+  const handleUpdateBlockParams = useCallback(
+    async (blockId: string, params: Record<string, any>) => {
+      const base = projectRef.current
+      if (!base) return
+      const updatedProject: Project = {
+        ...base,
+        blocks: base.blocks.map((b) =>
+          b.id === blockId
+            ? { ...b, parameters: { ...(b.parameters || {}), ...params } }
+            : b
+        ),
+      }
+      projectRef.current = updatedProject
+      setProject(updatedProject)
+      try {
+        const saved = await updateProject(updatedProject)
+        projectRef.current = saved
+        setProject(saved)
+      } catch (err) {
+        console.error('Failed to update block parameters:', err)
+      }
+    },
+    []
   )
 
   // Open KO & Parameter Modal for a device
@@ -1377,11 +1316,11 @@ export function App() {
         const saved = await updateProject(parsed)
         setProject(saved)
       } catch (err) {
-        alert(t('app.errLoadProjectFile', { error: String(err) }))
+        dialog.toast(t('app.errLoadProjectFile', { error: String(err) }), 'error')
       }
     }
     reader.readAsText(file)
-  }, [t])
+  }, [dialog, t])
 
   if (loading) {
     return (
@@ -1574,7 +1513,7 @@ export function App() {
             <RightSidebar
               project={project}
               selectedBlockId={selectedBlockId}
-              onUpdateBlockParams={() => {}}
+              onUpdateBlockParams={handleUpdateBlockParams}
               onDeleteBlock={handleDeleteBlock}
               onRemoveChannel={handleRemoveChannelTerminal}
               onDeleteDevice={handleDeleteDevice}
