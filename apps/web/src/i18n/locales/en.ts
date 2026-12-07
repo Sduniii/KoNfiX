@@ -149,6 +149,9 @@ export const en: Translations = {
     simPlayTooltip: 'Enable signal flow animation (show animated wire pulses)',
     minimapHideTooltip: 'Hide minimap',
     minimapShowTooltip: 'Show minimap',
+    liveTelegramsLabel: 'Live',
+    liveTelegramsHideTooltip: 'Hide live telegrams on wires',
+    liveTelegramsShowTooltip: 'Show live telegrams on wires',
   },
   rooms: {
     title: 'Rooms & Zones',
@@ -530,6 +533,8 @@ export const en: Translations = {
     wire: {
       deleteTooltip: 'Delete Connection',
       gaLabelTooltip: 'KNX Group Address {ga} - Press [Del] to delete',
+      recentTelegramsTitle: 'Recent Telegrams',
+      latestValueTooltip: 'Latest value: {value} ({time} from {source})',
     },
   },
   monitor: {

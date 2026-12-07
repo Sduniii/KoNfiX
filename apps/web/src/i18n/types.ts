@@ -155,6 +155,9 @@ export interface Translations {
     simPlayTooltip: string
     minimapHideTooltip: string
     minimapShowTooltip: string
+    liveTelegramsLabel: string
+    liveTelegramsHideTooltip: string
+    liveTelegramsShowTooltip: string
   }
   rooms: {
     title: string
@@ -536,6 +539,8 @@ export interface Translations {
     wire: {
       deleteTooltip: string
       gaLabelTooltip: string
+      recentTelegramsTitle: string
+      latestValueTooltip: string
     }
   }
   monitor: {

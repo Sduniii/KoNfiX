@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useEffect, useCallback, memo } from 'react'
+import React, { useState, useMemo, useEffect, useCallback, useRef, memo } from 'react'
+import { createPortal } from 'react-dom'
 import { Handle, Position, useUpdateNodeInternals } from '@xyflow/react'
 import {
   Cpu,
@@ -77,12 +78,70 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
 
   const [visibleKos, setVisibleKos] = useState<number[]>(initialVisibleKos)
   const [isPickerOpen, setIsPickerOpen] = useState(false)
+  const [pickerPos, setPickerPos] = useState<{ top: number; left: number } | null>(null)
+  const popoverRef = useRef<HTMLDivElement | null>(null)
+  const anchorButtonRef = useRef<HTMLButtonElement | null>(null)
   const [isCollapsed, setIsCollapsed] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
   const [pickerFilter, setPickerFilter] = useState<'all' | 'write' | 'transmit' | 'linked'>('all')
   const [selectedChannel, setSelectedChannel] = useState<string>('all')
   const [lastTriggeredKo, setLastTriggeredKo] = useState<number | null>(null)
   const [isFlashing, setIsFlashing] = useState(false)
+
+  const computePickerPosition = useCallback((btn: HTMLButtonElement) => {
+    const rect = btn.getBoundingClientRect()
+    const popoverWidth = 380
+    const popoverMaxHeight = 440
+    const margin = 12
+    const gap = 10
+
+    let left = rect.right + gap
+    if (left + popoverWidth > window.innerWidth - margin) {
+      left = Math.max(margin, rect.left - popoverWidth - gap)
+    }
+    const top = Math.max(margin, Math.min(rect.top - 8, window.innerHeight - popoverMaxHeight - margin))
+    return { top, left }
+  }, [])
+
+  const openPickerNextToButton = useCallback(
+    (btn: HTMLButtonElement) => {
+      anchorButtonRef.current = btn
+      setPickerPos(computePickerPosition(btn))
+      setIsPickerOpen(true)
+    },
+    [computePickerPosition]
+  )
+
+  useEffect(() => {
+    if (!isPickerOpen) return
+
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as globalThis.Node | null
+      if (!target) return
+      if (popoverRef.current?.contains(target)) return
+      if (anchorButtonRef.current?.contains(target)) return
+      setIsPickerOpen(false)
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsPickerOpen(false)
+      }
+    }
+    const onResize = () => {
+      if (anchorButtonRef.current) {
+        setPickerPos(computePickerPosition(anchorButtonRef.current))
+      }
+    }
+
+    document.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', onResize)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('resize', onResize)
+    }
+  }, [isPickerOpen, computePickerPosition])
 
   const handleQuickFlash = async (e: React.MouseEvent) => {
     e.stopPropagation()
@@ -384,7 +443,11 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
             type="button"
             onClick={(e) => {
               e.stopPropagation()
-              setIsPickerOpen(!isPickerOpen)
+              if (isPickerOpen) {
+                setIsPickerOpen(false)
+              } else {
+                openPickerNextToButton(e.currentTarget)
+              }
             }}
             className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold border flex items-center gap-1 transition-all ${
               isPickerOpen
@@ -465,7 +528,7 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation()
-                    setIsPickerOpen(true)
+                    openPickerNextToButton(e.currentTarget)
                   }}
                   className="px-3 py-1 bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 rounded-lg text-xs font-semibold transition-all inline-flex items-center gap-1.5 shadow-sm shadow-sky-950"
                 >
@@ -661,11 +724,14 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
         </div>
       )}
 
-      {/* Floating KO Picker Popover / Dropdown */}
-      {isPickerOpen && (
+      {/* Floating KO Picker Popover / Portal am Button (oberster z-Index) */}
+      {isPickerOpen && pickerPos && createPortal(
         <div
-          className="absolute top-full left-0 right-0 mt-2 z-50 bg-slate-900 border-2 border-sky-500/60 rounded-xl shadow-2xl p-3 space-y-2.5 max-h-[440px] overflow-hidden flex flex-col backdrop-blur-md ring-4 ring-black/40"
+          ref={popoverRef}
+          style={{ top: pickerPos.top, left: pickerPos.left, width: 380 }}
+          className="fixed z-[9999] nodrag nopan nowheel bg-slate-900/98 border-2 border-sky-500/60 rounded-xl shadow-2xl shadow-black/80 p-3 space-y-2.5 max-h-[440px] overflow-hidden flex flex-col backdrop-blur-md ring-4 ring-black/50"
           onClick={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
         >
           {/* Popover Header */}
           <div className="flex items-center justify-between border-b border-slate-800 pb-2">
@@ -875,7 +941,8 @@ export const KnxDeviceBlockNodeComponent: React.FC<KnxDeviceBlockNodeProps> = ({
               })
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   )

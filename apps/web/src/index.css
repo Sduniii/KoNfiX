@@ -100,6 +100,11 @@ select option {
   border-radius: 8px !important;
 }
 
+/* Beschriftungen (GA-Badges, Live-Werte, Verläufe) immer 1 Ebene über fokussierten Leitungen */
+.react-flow__edgelabel-renderer {
+  z-index: 1002 !important;
+}
+
 /* Scrollbar styling */
 ::-webkit-scrollbar {
   width: 6px;

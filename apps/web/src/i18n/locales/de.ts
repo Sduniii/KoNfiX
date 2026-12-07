@@ -149,6 +149,9 @@ export const de: Translations = {
     simPlayTooltip: 'Signalfluss-Animation aktivieren (wandernde Leitungs-Impulse einschalten)',
     minimapHideTooltip: 'Minimap verbergen',
     minimapShowTooltip: 'Minimap einblenden',
+    liveTelegramsLabel: 'Live',
+    liveTelegramsHideTooltip: 'Live-Telegramme an Leitungen ausblenden',
+    liveTelegramsShowTooltip: 'Live-Telegramme an Leitungen einblenden',
   },
   rooms: {
     title: 'Räume & Zonen',
@@ -530,6 +533,8 @@ export const de: Translations = {
     wire: {
       deleteTooltip: 'Verbindung löschen',
       gaLabelTooltip: 'KNX Gruppenadresse {ga} - [Entf] drücken zum Löschen',
+      recentTelegramsTitle: 'Letzte Telegramme',
+      latestValueTooltip: 'Letzter Wert: {value} ({time} von {source})',
     },
   },
   monitor: {

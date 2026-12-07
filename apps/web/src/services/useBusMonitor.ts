@@ -1,10 +1,13 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { KnxTelegram } from '../types/knx'
 
 const MAX_TELEGRAMS = 250
+const MAX_TELEGRAMS_PER_GA = 5
 const BATCH_FLUSH_MS = 100
+const EMPTY_TELEGRAMS: readonly KnxTelegram[] = Object.freeze([])
 
 let telegramsState: KnxTelegram[] = []
+const telegramsByGa = new Map<string, KnxTelegram[]>()
 let isConnectedState = false
 let isPausedState = false
 
@@ -18,6 +21,7 @@ let isDisposed = false
 const connectionListeners = new Set<() => void>()
 const telegramListListeners = new Set<() => void>()
 const rawTelegramListeners = new Set<(telegram: KnxTelegram) => void>()
+const gaListeners = new Map<string, Set<() => void>>()
 
 function notifyConnection() {
   connectionListeners.forEach((cb) => cb())
@@ -31,11 +35,25 @@ function flushPendingTelegrams() {
   flushTimeoutId = null
   if (pendingBatch.length === 0) return
 
-  const incomingNewestFirst = pendingBatch.reverse()
+  const batchToProcess = pendingBatch
   pendingBatch = []
+
+  const touchedGas = new Set<string>()
+  for (const tg of batchToProcess) {
+    if (!tg.destination) continue
+    const prev = telegramsByGa.get(tg.destination) ?? []
+    telegramsByGa.set(tg.destination, [tg, ...prev].slice(0, MAX_TELEGRAMS_PER_GA))
+    touchedGas.add(tg.destination)
+  }
+
+  const incomingNewestFirst = batchToProcess.reverse()
   const combined = [...incomingNewestFirst, ...telegramsState]
   telegramsState = combined.length > MAX_TELEGRAMS ? combined.slice(0, MAX_TELEGRAMS) : combined
   notifyTelegramList()
+
+  touchedGas.forEach((ga) => {
+    gaListeners.get(ga)?.forEach((cb) => cb())
+  })
 }
 
 function scheduleFlush() {
@@ -174,9 +192,14 @@ export function clearBusTelegrams() {
     clearTimeout(flushTimeoutId)
     flushTimeoutId = null
   }
+  const prevGas = [...telegramsByGa.keys()]
   pendingBatch = []
   telegramsState = []
+  telegramsByGa.clear()
   notifyTelegramList()
+  prevGas.forEach((ga) => {
+    gaListeners.get(ga)?.forEach((cb) => cb())
+  })
 }
 
 export function toggleBusPause() {
@@ -221,6 +244,34 @@ export function useBusConnection() {
 export function useBusTelegrams() {
   useEffect(() => retainConnection(), [])
   return useSyncExternalStore(subscribeTelegramList, () => telegramsState)
+}
+
+export function useGaTelegrams(gaAddress?: string, enabled = true): readonly KnxTelegram[] {
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      if (!gaAddress || !enabled) return () => {}
+      let set = gaListeners.get(gaAddress)
+      if (!set) {
+        set = new Set()
+        gaListeners.set(gaAddress, set)
+      }
+      set.add(listener)
+      return () => {
+        set?.delete(listener)
+        if (set && set.size === 0) {
+          gaListeners.delete(gaAddress)
+        }
+      }
+    },
+    [gaAddress, enabled]
+  )
+
+  const getSnapshot = useCallback(
+    () => (!gaAddress || !enabled ? EMPTY_TELEGRAMS : (telegramsByGa.get(gaAddress) ?? EMPTY_TELEGRAMS)),
+    [gaAddress, enabled]
+  )
+
+  return useSyncExternalStore(subscribe, getSnapshot, () => EMPTY_TELEGRAMS)
 }
 
 export function useBusMonitor() {

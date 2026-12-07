@@ -7,6 +7,7 @@ import {
 } from '@xyflow/react'
 import { X } from 'lucide-react'
 import { useTranslation } from '../../../i18n'
+import { useGaTelegrams } from '../../../services/useBusMonitor'
 
 export type WireFocusState = 'normal' | 'incoming' | 'outgoing' | 'dimmed'
 
@@ -16,8 +17,42 @@ export interface KnxWireEdgeData {
   dpt?: string
   routingMode?: 'bezier' | 'orthogonal'
   focusState?: WireFocusState
+  showLiveTelegrams?: boolean
   onDelete?: (edgeId: string) => void
   [key: string]: unknown
+}
+
+function getLiveValueBadgeClasses(valueFormatted: string, isFlashing: boolean): string {
+  const norm = valueFormatted.trim().toLowerCase()
+  const isOn = norm === '1' || norm === 'ein' || norm === 'on' || norm === 'true' || norm.startsWith('ein ') || norm.startsWith('on ')
+  const isOff = norm === '0' || norm === 'aus' || norm === 'off' || norm === 'false' || norm.startsWith('aus ') || norm.startsWith('off ')
+
+  if (isOn) {
+    return isFlashing
+      ? 'bg-emerald-500/30 text-emerald-200 border-emerald-400 shadow-sm shadow-emerald-500/40'
+      : 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60'
+  }
+  if (isOff) {
+    return isFlashing
+      ? 'bg-slate-700/90 text-slate-100 border-slate-400'
+      : 'bg-slate-800/90 text-slate-400 border-slate-700/80'
+  }
+  return isFlashing
+    ? 'bg-cyan-500/30 text-cyan-100 border-cyan-400 shadow-sm shadow-cyan-500/40'
+    : 'bg-cyan-950/80 text-cyan-300 border-cyan-700/60'
+}
+
+function formatShortTime(ts: string): string {
+  const match = ts.match(/\d{2}:\d{2}:\d{2}/)
+  return match ? match[0] : ts
+}
+
+function formatTelegramTypeShort(telegramType: string): string {
+  const lower = telegramType.toLowerCase()
+  if (lower.includes('write')) return 'W'
+  if (lower.includes('read')) return 'R'
+  if (lower.includes('resp')) return 'Resp'
+  return telegramType.slice(0, 4)
 }
 
 const getWireColor = (
@@ -89,7 +124,50 @@ export const KnxWireEdgeComponent: React.FC<EdgeProps> = ({
   const dpt = edgeData?.dpt
   const routingMode = edgeData?.routingMode ?? 'bezier'
   const focusState: WireFocusState = edgeData?.focusState ?? 'normal'
+  const showLiveTelegrams = edgeData?.showLiveTelegrams ?? true
   const onDelete = edgeData?.onDelete
+
+  const gaTelegrams = useGaTelegrams(gaAddress, showLiveTelegrams)
+  const latestTelegram = gaTelegrams[0]
+
+  const lastSeenIdRef = useRef<string | undefined>(latestTelegram?.id)
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [flashPulseKey, setFlashPulseKey] = useState(0)
+  const [isFlashing, setIsFlashing] = useState(false)
+
+  useEffect(() => {
+    if (!showLiveTelegrams) {
+      if (flashTimerRef.current) {
+        clearTimeout(flashTimerRef.current)
+        flashTimerRef.current = null
+      }
+      setIsFlashing(false)
+      lastSeenIdRef.current = latestTelegram?.id
+      return
+    }
+    if (latestTelegram?.id && latestTelegram.id !== lastSeenIdRef.current) {
+      lastSeenIdRef.current = latestTelegram.id
+      setFlashPulseKey((k) => k + 1)
+      setIsFlashing(true)
+      if (flashTimerRef.current) {
+        clearTimeout(flashTimerRef.current)
+      }
+      flashTimerRef.current = setTimeout(() => {
+        setIsFlashing(false)
+        flashTimerRef.current = null
+      }, 1400)
+    } else if (!latestTelegram?.id) {
+      lastSeenIdRef.current = undefined
+    }
+  }, [latestTelegram?.id, showLiveTelegrams])
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current) {
+        clearTimeout(flashTimerRef.current)
+      }
+    }
+  }, [])
 
   // n8n-Standard (Bezier) oder schaltplanartiges SmoothStep-Routing
   const [edgePath, labelX, labelY] =
@@ -148,7 +226,7 @@ export const KnxWireEdgeComponent: React.FC<EdgeProps> = ({
             ...style,
             stroke: strokeColor,
             opacity: isDimmed ? 0.14 : 1,
-            strokeWidth: selected || isFocused ? 3.5 : isHovered ? 3 : isDimmed ? 1.5 : 2,
+            strokeWidth: selected || isFocused ? 3.5 : isHovered ? 3 : isFlashing && !isDimmed ? 2.75 : isDimmed ? 1.5 : 2,
             strokeDasharray: animated ? '6 6' : undefined,
             filter:
               selected || focusState === 'outgoing'
@@ -157,10 +235,26 @@ export const KnxWireEdgeComponent: React.FC<EdgeProps> = ({
                 ? 'drop-shadow(0 0 6px rgba(56, 189, 248, 0.85))'
                 : isHovered
                 ? 'drop-shadow(0 0 7px rgba(255, 255, 255, 0.95))'
+                : isFlashing && !isDimmed
+                ? 'drop-shadow(0 0 8px rgba(56, 189, 248, 0.95))'
                 : undefined,
             transition: 'stroke 0.15s ease, stroke-width 0.15s ease, opacity 0.15s ease, filter 0.15s ease',
           }}
         />
+
+        {/* Kurzer Signal-Lichtpunkt beim Eintreffen eines neuen Telegramms */}
+        {showLiveTelegrams && isFlashing && !isDimmed && (
+          <circle
+            key={flashPulseKey}
+            r={4.5}
+            fill="#ffffff"
+            className="pointer-events-none"
+            style={{ filter: 'drop-shadow(0 0 6px #38bdf8)' }}
+          >
+            <animateMotion dur="0.75s" repeatCount="1" fill="freeze" path={edgePath} />
+            <animate attributeName="opacity" values="1;1;0" keyTimes="0;0.8;1" dur="0.8s" fill="freeze" />
+          </circle>
+        )}
 
         {/* n8n-Style Signal-Puls bei Simulation oder fokussiertem Node-Pfad */}
         {(animated || isFocused) && (
@@ -190,6 +284,7 @@ export const KnxWireEdgeComponent: React.FC<EdgeProps> = ({
               position: 'absolute',
               transform: `translate(-50%, -50%) translate3d(${labelX}px,${labelY}px, 0)`,
               transformOrigin: 'center center',
+              zIndex: isHovered ? 60 : selected ? 50 : isFocused ? 30 : isFlashing ? 20 : 10,
               opacity: isDimmed ? 0.18 : 1,
               pointerEvents: isDimmed ? 'none' : 'all',
               transition: 'opacity 0.15s ease',
@@ -209,16 +304,26 @@ export const KnxWireEdgeComponent: React.FC<EdgeProps> = ({
                 transformOrigin: 'center center',
                 transition: 'transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.15s ease, border-color 0.15s ease',
               }}
-              className={`relative flex items-center justify-center px-2 py-0.5 rounded-full text-[10px] font-mono border select-none ${
+              className={`relative flex items-center justify-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono border select-none ${
                 selected || focusState === 'outgoing'
                   ? 'bg-slate-900 text-amber-200 border-amber-400 shadow-md shadow-amber-500/30 ring-2 ring-amber-400/50 z-30'
                   : focusState === 'incoming'
                   ? 'bg-slate-900 text-sky-200 border-sky-400 shadow-md shadow-sky-500/30 ring-2 ring-sky-400/50 z-30'
                   : isHovered
                   ? 'bg-slate-900 text-white border-white shadow-md shadow-white/40 ring-2 ring-white/60 z-20'
+                  : isFlashing && showLiveTelegrams
+                  ? 'bg-slate-900 text-emerald-200 border-emerald-400 shadow-md shadow-emerald-500/30 ring-2 ring-emerald-400/60 z-20'
                   : 'bg-slate-900/95 text-slate-300 border-slate-700/80 shadow-sm shadow-black/40 z-10'
               }`}
-              title={`KNX GA ${gaAddress}${gaName ? ` (${gaName})` : ''}${dpt ? ` [${dpt}]` : ''} - [Del]`}
+              title={`KNX GA ${gaAddress}${gaName ? ` (${gaName})` : ''}${dpt ? ` [${dpt}]` : ''}${
+                showLiveTelegrams && latestTelegram
+                  ? ` — ${t('nodes.wire.latestValueTooltip', {
+                      value: latestTelegram.value_formatted,
+                      time: formatShortTime(latestTelegram.timestamp),
+                      source: latestTelegram.source,
+                    })}`
+                  : ''
+              } - [Del]`}
             >
               {/* Schwebendes Namens-Label oberhalb, ohne den Bezeichner zu verschieben */}
               {isHighlighted && gaName && (
@@ -249,6 +354,52 @@ export const KnxWireEdgeComponent: React.FC<EdgeProps> = ({
               >
                 {gaAddress}
               </span>
+
+              {/* Kompakter Live-Wert direkt im GA-Badge */}
+              {showLiveTelegrams && latestTelegram && (
+                <span
+                  className={`inline-flex items-center gap-1 max-w-[76px] px-1.5 py-0.2 rounded-full border text-[9px] font-mono font-semibold leading-tight transition-colors ${getLiveValueBadgeClasses(
+                    latestTelegram.value_formatted,
+                    isFlashing
+                  )}`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      isFlashing ? 'bg-emerald-300 animate-ping' : 'bg-current opacity-80'
+                    }`}
+                  />
+                  <span className="truncate">{latestTelegram.value_formatted}</span>
+                </span>
+              )}
+
+              {/* Mini-Verlauf der letzten 5 Telegramme beim Hover / Selektieren */}
+              {showLiveTelegrams && (isHovered || selected) && gaTelegrams.length > 0 && (
+                <div className="absolute top-full mt-1.5 left-1/2 -translate-x-1/2 min-w-[220px] max-w-[280px] rounded-xl bg-slate-950/95 border border-slate-700/90 shadow-2xl shadow-black/80 p-2 pointer-events-none select-none z-40">
+                  <div className="flex items-center justify-between text-[9px] font-sans font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-800 pb-1 mb-1">
+                    <span>{t('nodes.wire.recentTelegramsTitle')}</span>
+                    <span className="font-mono text-sky-400">({gaTelegrams.length})</span>
+                  </div>
+                  <div className="space-y-0.5">
+                    {gaTelegrams.slice(0, 5).map((tg, idx) => (
+                      <div
+                        key={tg.id || `${tg.timestamp}-${idx}`}
+                        className={`flex items-center justify-between gap-2 px-1.5 py-0.5 rounded text-[10px] font-mono ${
+                          idx === 0 ? 'bg-slate-800/75 text-slate-100' : 'text-slate-300'
+                        }`}
+                      >
+                        <span className="text-slate-500 shrink-0">{formatShortTime(tg.timestamp)}</span>
+                        <span className="text-sky-400 shrink-0">{tg.source}</span>
+                        <span className="text-[9px] px-1 rounded bg-slate-800 border border-slate-700/70 text-slate-300 shrink-0">
+                          {formatTelegramTypeShort(tg.telegram_type)}
+                        </span>
+                        <span className="font-semibold text-emerald-300 truncate text-right ml-auto">
+                          {tg.value_formatted}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Schneller Lösch-Button als Corner-Pin oben rechts – belässt Bezeichner exakt im Zentrum */}
               {isHighlighted && onDelete && (

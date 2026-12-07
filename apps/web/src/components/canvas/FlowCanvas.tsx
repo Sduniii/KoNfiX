@@ -17,7 +17,7 @@ import {
   ConnectionLineType,
   SelectionMode,
 } from '@xyflow/react'
-import { Wand2, Maximize2, Grid3X3, Map as MapIcon, Zap, Spline, GitBranch, MousePointer2, Hand } from 'lucide-react'
+import { Wand2, Maximize2, Grid3X3, Map as MapIcon, Zap, Spline, GitBranch, MousePointer2, Hand, Radio } from 'lucide-react'
 import { useTranslation } from '../../i18n/I18nContext'
 import { Project, GroupAddress } from '../../types/knx'
 import { LightBlockNode } from './nodes/LightBlockNode'
@@ -182,6 +182,24 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
   const { t } = useTranslation()
   const [reactFlowInstance, setReactFlowInstance] = React.useState<any>(null)
   const [showMiniMap, setShowMiniMap] = React.useState<boolean>(false)
+  const [showLiveTelegrams, setShowLiveTelegrams] = React.useState<boolean>(() => {
+    try {
+      return localStorage.getItem('konfix_wire_live_telegrams') !== 'false'
+    } catch {
+      return true
+    }
+  })
+  const handleToggleLiveTelegrams = React.useCallback(() => {
+    setShowLiveTelegrams((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem('konfix_wire_live_telegrams', next ? 'true' : 'false')
+      } catch {
+        // ignore storage errors
+      }
+      return next
+    })
+  }, [])
   const [edgeRoutingMode, setEdgeRoutingMode] = React.useState<'bezier' | 'orthogonal'>(() => {
     try {
       return localStorage.getItem('konfix_edge_routing') === 'orthogonal' ? 'orthogonal' : 'bezier'
@@ -796,13 +814,14 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
           target: targetId,
           targetHandle: targetHandle,
           animated: isSimulating,
-          zIndex: isFocusedEdge ? 1000 : 0,
+          zIndex: isFocusedEdge ? 1001 : 0,
           data: {
             gaAddress: ga?.address,
             gaName: suffixName,
             dpt: ga?.dpt ? `DPT ${ga.dpt}` : undefined,
             routingMode: edgeRoutingMode,
             focusState,
+            showLiveTelegrams,
             onDelete: (edgeId: string) => {
               onDeleteConnection?.(edgeId)
             },
@@ -820,6 +839,7 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
     selectedBlockId,
     selectedNodeIds,
     edgeRoutingMode,
+    showLiveTelegrams,
   ])
 
   const connectedNodeIds = useMemo(() => {
@@ -985,7 +1005,8 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
           curr.zIndex === initEdge.zIndex &&
           currData?.gaAddress === initData?.gaAddress &&
           currData?.routingMode === initData?.routingMode &&
-          currData?.focusState === initData?.focusState
+          currData?.focusState === initData?.focusState &&
+          currData?.showLiveTelegrams === initData?.showLiveTelegrams
         ) {
           return curr // Reuse unchanged edge reference!
         }
@@ -1808,6 +1829,23 @@ const FlowCanvasInternal: React.FC<FlowCanvasProps> = ({
           >
             <Wand2 className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline">{t('canvas.autoLayout')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleToggleLiveTelegrams}
+            className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium border shadow-lg shadow-black/60 transition-all cursor-pointer whitespace-nowrap ${
+              showLiveTelegrams
+                ? 'bg-sky-500/20 text-sky-300 border-sky-500/40 shadow-sky-950/40'
+                : 'bg-slate-900/90 text-slate-400 hover:text-slate-200 border-slate-800 hover:bg-slate-800'
+            }`}
+            title={
+              showLiveTelegrams
+                ? t('canvas.liveTelegramsHideTooltip')
+                : t('canvas.liveTelegramsShowTooltip')
+            }
+          >
+            <Radio className={`w-3.5 h-3.5 shrink-0 ${showLiveTelegrams ? 'text-sky-400' : ''}`} />
+            <span className="hidden sm:inline">{t('canvas.liveTelegramsLabel')}</span>
           </button>
           {onToggleSimulate && (
             <button
