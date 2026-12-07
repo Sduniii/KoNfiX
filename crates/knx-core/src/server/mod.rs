@@ -541,7 +541,7 @@ mod tests {
     #[tokio::test]
     async fn test_version_endpoint() {
         let res = handle_get_version().await;
-        assert_eq!(res.0.version, "2026.12.2");
+        assert_eq!(res.0.version, "2026.12.3");
         assert_eq!(res.0.name, "knx-core");
     }
 

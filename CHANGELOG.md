@@ -5,6 +5,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ---
 
+## [2026.12.3] - 2026-12-07 (Full KNX Standard DPT Decoders, Live GA-DPT Enrichment & Frontend Parity)
+
+### KNX DPT Decoders & Live Bus Enrichment (`crates/knx-core`)
+- **Complete Standard DPT Decoders (`dpt.rs`):** Expanded `STANDARD_DPTS` and `format_dpt_value` across standard KNX DPT families `1.xxx`–`31.xxx` and `200.xxx`–`284.xxx`, including `2.xxx` (priority control), `4.xxx` (characters), `10.001` (time of day), `11.001` (date), `15.000` (access control), `16.000`/`16.001` (ASCII/ISO-8859-1 strings), `19.001` (DateTime with quality flags), `20.xxx`–`29.xxx` (enums, bitfields, scene info, UTF-8, 64-bit signed), `232.600` (RGB), `242.600` (xyY), and `251.600` (RGBW).
+- **6-Bit APCI Payload Preservation & Live GA-DPT Enrichment (`knxnet_ip.rs`, `simulator.rs`):** Preserved the full 6-bit APCI payload (`apci_low & 0x3F`) in `parse_tunnelling_request` for short-frame DPTs (`2.xxx`, `3.xxx`, `23.xxx`) and updated `Simulator::emit_telegram` to resolve the target group address / linked communication object DPT from the project and reformat `telegram.dpt` and `telegram.value_formatted` via `dpt::format_dpt_value()` before broadcasting on `/ws/bus`.
+
+### Frontend DPT Registry Parity & UI (`apps/web`)
+- **Bidirectional DPT Registry Parity (`dptRegistry.ts`, `dptRegistry.test.ts`):** Synchronized all standard DPT IDs, German metadata, units, and `isFloat` flags across families `1`–`31` and `200`–`284` with `crates/knx-core/src/dpt.rs`.
+- **Bus Monitor & Wire Display (`BusMonitor.tsx`, `KnxWireEdge.tsx`):** Normalized displayed DPTs in `BusMonitor` (including unregistered subtypes, `var`, and `Mgmt`) and added wire color mappings in `KnxWireEdge` for time/date (`10/11/19`), text (`16/24/28`), status/enum (`20–23`), scene (`26`), and color (`232–254`) DPTs.
+
+### Verification
+- Verified with `cargo test --workspace` (**153 passed, 0 failed**) and frontend checks (`bun test --cwd apps/web`: **42 passed / 2,979 assertions**, `tsc`, `oxlint`, `vite build`).
+
 ## [2026.12.2] - 2026-12-07 (KNX/ETS Hardening, Live Bus Store, Strict TypeScript & Modularization)
 
 ### KNX Specification, ETS Roundtrip & Backend Security (`crates/knx-core`)
