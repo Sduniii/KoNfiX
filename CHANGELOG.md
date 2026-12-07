@@ -5,6 +5,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 
 
 ---
 
+## [2026.12.2] - 2026-12-07 (KNX/ETS Hardening, Live Bus Store, Strict TypeScript & Modularization)
+
+### KNX Specification, ETS Roundtrip & Backend Security (`crates/knx-core`)
+- **Unfiltered Group Addresses (`model.rs`, `ets_export.rs`, `topology.rs`, `ets_import/`, `knx.ts`):** Added `unfiltered` flag propagation across the project model, ETS XML/CSV export (`Unfiltered="true"`), line coupler filter table routing (`calculate_filter_table`), ETS6 `.knxproj` import parsing, and end-to-end XSD roundtrip verification (`test_unfiltered_ga_roundtrip_and_xsd_valid`).
+- **Pure-Rust ETS6 Decryption & Side-Effect-Free Parsing (`ets_import/`):** Replaced the external `7z -p` CLI subprocess fallback with pure-Rust `zip` AES decryption and separated disk asset writes from parsing (`parse_knxproj_with_assets`).
+- **Protocol, Crypto & UTF-8 Safety (`knxnet_ip.rs`, `knx_secure.rs`, `recorder.rs`, `server/`):** Tightened DPT `17.001`/`18.001` scene bounds and 0-based wire encoding, replaced slice indexing in `classify_telegram_type` with UTF-8-safe byte prefix checks, introduced a zeroized 256-byte stack scratch buffer fast-path in `calculate_mac_cbc`, and guarded catalog `.knxprod` archives against ZIP traversal, excessive entries/bytes, and poisoned SQLite locks (`knxprod/`).
+- **Localhost Default Bind & Optional API Token (`server/auth.rs`, `server/mod.rs`):** Defaulted HTTP binding to `127.0.0.1` (with `KONFIX_BIND_ADDR` / `KONFIX_ALLOW_LAN` opt-in) and added optional constant-time `KONFIX_API_TOKEN` authentication and security headers.
+
+### Desktop, Live-Bus Performance & UI Fixes (`src-tauri`, `apps/web`)
+- **Dynamic Tauri Port & Fetch Downloads (`src-tauri/src/lib.rs`, `tauri.conf.json`, `backendConfig.ts`, `api.ts`, `BusMonitor.tsx`):** Added `:0` ephemeral port fallback with `get_backend_port` Tauri IPC command, updated WebView CSP for dynamic localhost ports, unified API calls under `apiFetch`, and routed file downloads through authenticated `downloadViaFetch` / `downloadBusExport`.
+- **Decoupled Live-Bus Rendering (`liveBusStore.ts`, `useBusMonitor.ts`, `App.tsx`, `projectLiveSync.ts`):** Introduced an external `useSyncExternalStore` state store with `requestAnimationFrame` micro-batching and exponential WebSocket backoff (`1s`–`30s`) so incoming KNX bus telegrams update live block nodes without triggering full React project graph rebuilds.
+- **Validation, Diagnostics & Project Comparison (`gaValidation.ts`, `DeviceSecurityModal.tsx`, `DiagnosticsWorkspace.tsx`, `ProjectCompareModal.tsx`, `RightSidebar.tsx`, `TopologyWorkspace.tsx`, `CadCanvas.tsx`):** Added multi-scheme GA validation (`ThreeLevel`, `TwoLevel`, `Free`), 30-alphanumeric + 32-hex FDSK support, dynamic topology line & gateway IA lookup, side-effect-free `.knxproj` preview comparison (`POST /api/project/parse-preview`), React hook dependency fixes, zero-length CAD wall guard, and "Alle anzeigen" toggle for long device parameter lists.
+- **Accessible Dialog System & i18n (`DialogProvider.tsx`, `dialogContext.ts`, `de.ts`, `en.ts`):** Replaced all native `alert()`/`confirm()` calls with non-blocking accessible toast notifications and confirmation modals, and completed missing DE/EN localization keys.
+
+### Type Safety, Modularization & Testing (`tsconfig.app.json`, `knx-core`, `apps/web`, `tools`)
+- **Strict TypeScript & Clean Lint (`tsconfig.app.json`, `apps/web/src`):** Enabled `"strict": true` and `"noUnusedLocals": true` across production UI sources and resolved all unused symbols and `oxlint` `no-unused-vars` warnings.
+- **Backend & Frontend Modularization:** Split monolithic backend modules into cohesive submodules under `crates/knx-core/src/{knxprod,programming,ets_import,server}/` (and updated `tools/bump-version.sh` to target `server/mod.rs`), and extracted pure frontend helpers (`projectLiveSync.ts`, `paramConditionUtils.ts`, `flowGraphUtils.ts`, `topologyFormatUtils.ts`, `inspectorUtils.ts`).
+- **Expanded Automated Test Coverage:** Added `happy-dom` + `@testing-library/react` component & store tests (`bun test`: 27 passed / 315 assertions across 6 suites), auto-detected browser binary in `tools/test_ui_graph_perf.ts`, and expanded Rust workspace coverage to 144 passing tests (`knx-core`, `knx_sniffer`, `test_roundtrip`, `src-tauri`).
+
 ## [2026.12.1] - 2026-12-04 (n8n-Style Flow Canvas, Multi-Select Drag & Complete DE/EN i18n)
 
 ### Flow Canvas & Wire UX (`FlowCanvas.tsx`, `KnxWireEdge.tsx`, `KnxDeviceBlockNode.tsx`, `index.css`)

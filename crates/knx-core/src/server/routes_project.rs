@@ -18,7 +18,7 @@ use axum::{
     Json,
 };
 use base64::prelude::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use uuid::Uuid;
 
@@ -243,6 +243,77 @@ pub(super) async fn handle_add_block(
     })
 }
 
+#[derive(Debug, serde::Deserialize)]
+pub(super) struct DeleteBlocksRequest {
+    block_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub(super) struct DeleteBlocksResponse {
+    removed_block_ids: Vec<Uuid>,
+    removed_connection_ids: Vec<Uuid>,
+    removed_ga_ids: Vec<Uuid>,
+}
+
+pub(super) async fn handle_delete_blocks(
+    State(state): State<AppState>,
+    Json(req): Json<DeleteBlocksRequest>,
+) -> Json<DeleteBlocksResponse> {
+    if req.block_ids.is_empty() {
+        return Json(DeleteBlocksResponse {
+            removed_block_ids: Vec::new(),
+            removed_connection_ids: Vec::new(),
+            removed_ga_ids: Vec::new(),
+        });
+    }
+
+    let id_set: HashSet<Uuid> = req.block_ids.into_iter().collect();
+    let mut removed_block_ids = Vec::new();
+    let mut removed_connection_ids = Vec::new();
+    let mut removed_ga_ids = Vec::new();
+
+    {
+        let mut proj = state.project.write().await;
+        proj.blocks.retain(|b| {
+            if id_set.contains(&b.id) {
+                removed_block_ids.push(b.id);
+                false
+            } else {
+                true
+            }
+        });
+        proj.connections.retain(|c| {
+            if id_set.contains(&c.from_node_id) || id_set.contains(&c.to_node_id) {
+                removed_connection_ids.push(c.id);
+                false
+            } else {
+                true
+            }
+        });
+        proj.group_addresses.retain(|ga| {
+            if !ga.is_custom && ga.origin_block_id.is_some_and(|bid| id_set.contains(&bid)) {
+                removed_ga_ids.push(ga.id);
+                false
+            } else {
+                true
+            }
+        });
+    }
+
+    if !removed_block_ids.is_empty()
+        || !removed_connection_ids.is_empty()
+        || !removed_ga_ids.is_empty()
+    {
+        schedule_auto_save(&state);
+    }
+
+    Json(DeleteBlocksResponse {
+        removed_block_ids,
+        removed_connection_ids,
+        removed_ga_ids,
+    })
+}
+
 #[derive(Debug, serde::Serialize)]
 pub(super) struct AutoRouteSlimResponse {
     blocks: Vec<FunctionBlock>,
@@ -455,14 +526,18 @@ pub(super) async fn handle_storage_save_project(
     State(state): State<AppState>,
     Json(req): Json<SaveProjectReq>,
 ) -> Result<Json<ProjectMetadata>, (StatusCode, String)> {
-    if let Some(ref new_proj) = req.project {
+    let snapshot = if let Some(new_proj) = req.project {
         let mut proj_lock = state.project.write().await;
         *proj_lock = new_proj.clone();
-    }
-    let proj = state.project.read().await;
+        new_proj
+    } else {
+        let proj = state.project.read().await;
+        proj.clone()
+    };
+    let _save_guard = state.save_lock.lock().await;
     let meta = state
         .storage
-        .save_project(&proj, req.name.as_deref())
+        .save_project(&snapshot, req.name.as_deref())
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(Json(meta))

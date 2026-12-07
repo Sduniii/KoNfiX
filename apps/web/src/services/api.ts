@@ -157,6 +157,27 @@ export async function addProjectBlock(
   return res.json()
 }
 
+export interface DeleteProjectBlocksResponse {
+  removed_block_ids: string[]
+  removed_connection_ids: string[]
+  removed_ga_ids: string[]
+}
+
+export async function deleteProjectBlocks(
+  blockIds: string[]
+): Promise<DeleteProjectBlocksResponse> {
+  const res = await apiFetch(`/project/blocks/delete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ block_ids: blockIds }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }))
+    throw new Error(err.error || `Bausteine konnten nicht gelöscht werden: ${res.statusText}`)
+  }
+  return res.json()
+}
+
 export async function triggerAutoRoute(): Promise<AutoRouteSlimResponse> {
   const res = await apiFetch(`/project/auto-route?slim=1`, {
     method: 'POST',

@@ -110,6 +110,7 @@ pub fn create_router_with_token(state: AppState, api_token: Option<String>) -> R
         )
         .route("/api/project/positions", patch(handle_patch_positions))
         .route("/api/project/blocks", post(handle_add_block))
+        .route("/api/project/blocks/delete", post(handle_delete_blocks))
         .route("/api/project/summary", get(handle_project_summary))
         .route("/api/project/auto-route", post(trigger_auto_route))
         .route("/api/project/export/ets-csv", get(export_ets_csv))
@@ -540,7 +541,7 @@ mod tests {
     #[tokio::test]
     async fn test_version_endpoint() {
         let res = handle_get_version().await;
-        assert_eq!(res.0.version, "2026.12.1");
+        assert_eq!(res.0.version, "2026.12.2");
         assert_eq!(res.0.name, "knx-core");
     }
 
@@ -1048,5 +1049,290 @@ communication_objects:
             .await
             .unwrap();
         assert_eq!(ok_query.status(), StatusCode::OK);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_delete_blocks_delta_and_protection() {
+        use axum::body::to_bytes;
+        use tower::util::ServiceExt;
+
+        let state = create_test_app_state();
+        let data_dir = std::path::PathBuf::from(state.storage.get_settings().await.data_dir);
+        // Hold save_lock so background auto-save does not race test cleanup
+        let _hold_save = state.save_lock.clone().lock_owned().await;
+        let app = create_router(state.clone());
+
+        let block_a_id = Uuid::new_v4();
+        let block_b_id = Uuid::new_v4();
+        let device_id = Uuid::new_v4();
+        let unknown_uuid = Uuid::new_v4();
+
+        let make_block = |id: Uuid, name: &str| FunctionBlock {
+            id,
+            name: name.to_string(),
+            block_type: FunctionBlockType::LogicGate,
+            room_id: None,
+            position: Position { x: 10.0, y: 20.0 },
+            inputs: vec![],
+            outputs: vec![],
+            state: serde_json::json!({}),
+            parameters: serde_json::json!({}),
+        };
+
+        let conn_a_out = WireConnection {
+            id: Uuid::new_v4(),
+            from_node_id: block_a_id,
+            from_pin: "out".to_string(),
+            to_node_id: device_id,
+            to_pin: "in".to_string(),
+        };
+        let conn_a_in = WireConnection {
+            id: Uuid::new_v4(),
+            from_node_id: block_b_id,
+            from_pin: "out".to_string(),
+            to_node_id: block_a_id,
+            to_pin: "in".to_string(),
+        };
+        let conn_other = WireConnection {
+            id: Uuid::new_v4(),
+            from_node_id: block_b_id,
+            from_pin: "out".to_string(),
+            to_node_id: device_id,
+            to_pin: "in".to_string(),
+        };
+
+        let ga_auto_a = GroupAddress {
+            id: Uuid::new_v4(),
+            address: "1/1/1".to_string(),
+            main: 1,
+            middle: 1,
+            sub: 1,
+            name: "Auto A".to_string(),
+            dpt: "1.001".to_string(),
+            description: String::new(),
+            origin_block_id: Some(block_a_id),
+            origin_pin_name: Some("out".to_string()),
+            is_custom: false,
+            ..Default::default()
+        };
+        let ga_custom_ets = GroupAddress {
+            id: Uuid::new_v4(),
+            address: "4/0/15".to_string(),
+            main: 4,
+            middle: 0,
+            sub: 15,
+            name: "ETS Custom".to_string(),
+            dpt: "1.001".to_string(),
+            description: String::new(),
+            origin_block_id: None,
+            origin_pin_name: None,
+            is_custom: true,
+            ..Default::default()
+        };
+        let ga_custom_locked_on_a = GroupAddress {
+            id: Uuid::new_v4(),
+            address: "4/0/16".to_string(),
+            main: 4,
+            middle: 0,
+            sub: 16,
+            name: "Custom Locked On A".to_string(),
+            dpt: "1.001".to_string(),
+            description: String::new(),
+            origin_block_id: Some(block_a_id),
+            origin_pin_name: Some("out".to_string()),
+            is_custom: true,
+            ..Default::default()
+        };
+        let ga_manual_unattached = GroupAddress {
+            id: Uuid::new_v4(),
+            address: "1/1/2".to_string(),
+            main: 1,
+            middle: 1,
+            sub: 2,
+            name: "Manual Unattached".to_string(),
+            dpt: "1.001".to_string(),
+            description: String::new(),
+            origin_block_id: None,
+            origin_pin_name: None,
+            is_custom: false,
+            ..Default::default()
+        };
+        let ga_auto_b = GroupAddress {
+            id: Uuid::new_v4(),
+            address: "1/1/3".to_string(),
+            main: 1,
+            middle: 1,
+            sub: 3,
+            name: "Auto B".to_string(),
+            dpt: "1.001".to_string(),
+            description: String::new(),
+            origin_block_id: Some(block_b_id),
+            origin_pin_name: Some("out".to_string()),
+            is_custom: false,
+            ..Default::default()
+        };
+
+        let dummy_device = KnxDevice {
+            id: device_id,
+            individual_address: "1.1.1".to_string(),
+            name: "Test Aktor".to_string(),
+            ..Default::default()
+        };
+
+        {
+            let mut proj = state.project.write().await;
+            proj.blocks = vec![make_block(block_a_id, "Block A"), make_block(block_b_id, "Block B")];
+            proj.devices = vec![dummy_device];
+            proj.connections = vec![conn_a_out.clone(), conn_a_in.clone(), conn_other.clone()];
+            proj.group_addresses = vec![
+                ga_auto_a.clone(),
+                ga_custom_ets.clone(),
+                ga_custom_locked_on_a.clone(),
+                ga_manual_unattached.clone(),
+                ga_auto_b.clone(),
+            ];
+        }
+
+        // Delete block_a (with duplicate and non-existent ID)
+        let req = axum::http::Request::builder()
+            .uri("/api/project/blocks/delete")
+            .method("POST")
+            .header("Content-Type", "application/json")
+            .body(axum::body::Body::from(
+                serde_json::json!({
+                    "block_ids": [block_a_id, block_a_id, unknown_uuid]
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+
+        assert_eq!(
+            json["removed_block_ids"],
+            serde_json::json!([block_a_id.to_string()])
+        );
+        let removed_conns = json["removed_connection_ids"].as_array().unwrap();
+        assert_eq!(removed_conns.len(), 2);
+        assert!(removed_conns.contains(&serde_json::json!(conn_a_out.id.to_string())));
+        assert!(removed_conns.contains(&serde_json::json!(conn_a_in.id.to_string())));
+        assert_eq!(
+            json["removed_ga_ids"],
+            serde_json::json!([ga_auto_a.id.to_string()])
+        );
+
+        {
+            let proj = state.project.read().await;
+            assert_eq!(proj.blocks.len(), 1);
+            assert_eq!(proj.blocks[0].id, block_b_id);
+            assert_eq!(proj.devices.len(), 1);
+            assert_eq!(proj.devices[0].id, device_id);
+            assert_eq!(proj.connections.len(), 1);
+            assert_eq!(proj.connections[0].id, conn_other.id);
+
+            let remaining_ga_ids: Vec<Uuid> = proj.group_addresses.iter().map(|g| g.id).collect();
+            assert_eq!(remaining_ga_ids.len(), 4);
+            assert!(!remaining_ga_ids.contains(&ga_auto_a.id));
+            assert!(remaining_ga_ids.contains(&ga_custom_ets.id));
+            assert!(remaining_ga_ids.contains(&ga_custom_locked_on_a.id));
+            assert!(remaining_ga_ids.contains(&ga_manual_unattached.id));
+            assert!(remaining_ga_ids.contains(&ga_auto_b.id));
+        }
+
+        // Empty block_ids should return 200 OK with empty arrays and leave save_pending unchanged
+        state.save_pending.store(false, Ordering::SeqCst);
+        let empty_req = axum::http::Request::builder()
+            .uri("/api/project/blocks/delete")
+            .method("POST")
+            .header("Content-Type", "application/json")
+            .body(axum::body::Body::from(
+                serde_json::json!({ "block_ids": [] }).to_string(),
+            ))
+            .unwrap();
+        let empty_res = app.oneshot(empty_req).await.unwrap();
+        assert_eq!(empty_res.status(), StatusCode::OK);
+        let empty_bytes = to_bytes(empty_res.into_body(), usize::MAX).await.unwrap();
+        let empty_json: serde_json::Value = serde_json::from_slice(&empty_bytes).unwrap();
+        assert_eq!(empty_json["removed_block_ids"], serde_json::json!([]));
+        assert_eq!(empty_json["removed_connection_ids"], serde_json::json!([]));
+        assert_eq!(empty_json["removed_ga_ids"], serde_json::json!([]));
+        assert!(!state.save_pending.load(Ordering::SeqCst));
+
+        let _ = fs::remove_dir_all(&data_dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_storage_save_project_without_body_snapshots_and_releases_lock() {
+        use axum::body::to_bytes;
+        use tower::util::ServiceExt;
+
+        let state = create_test_app_state();
+        let data_dir = std::path::PathBuf::from(state.storage.get_settings().await.data_dir);
+        let app = create_router(state.clone());
+
+        let seeded = Project {
+            id: Uuid::new_v4(),
+            name: "SnapshotSaveTest".to_string(),
+            devices: vec![KnxDevice {
+                id: Uuid::new_v4(),
+                individual_address: "1.1.10".to_string(),
+                name: "Test Device".to_string(),
+                ..Default::default()
+            }],
+            group_addresses: vec![GroupAddress {
+                id: Uuid::new_v4(),
+                address: "1/0/1".to_string(),
+                main: 1,
+                middle: 0,
+                sub: 1,
+                name: "Licht".to_string(),
+                dpt: "1.001".to_string(),
+                is_custom: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        {
+            let mut proj = state.project.write().await;
+            *proj = seeded.clone();
+        }
+
+        let req = axum::http::Request::builder()
+            .uri("/api/storage/projects/save")
+            .method("POST")
+            .header("Content-Type", "application/json")
+            .body(axum::body::Body::from(
+                serde_json::json!({ "name": "SnapshotSaveTest" }).to_string(),
+            ))
+            .unwrap();
+        let res = app.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert!(
+            state.project.try_write().is_ok(),
+            "state.project lock must be released after save"
+        );
+        assert!(
+            state.save_lock.try_lock().is_ok(),
+            "state.save_lock must be released after save"
+        );
+
+        let bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        let meta: crate::storage::ProjectMetadata = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(meta.name, "SnapshotSaveTest");
+
+        let loaded = state
+            .storage
+            .load_project("SnapshotSaveTest")
+            .await
+            .expect("saved project must load from disk");
+        assert_eq!(
+            serde_json::to_value(&loaded).unwrap(),
+            serde_json::to_value(&seeded).unwrap()
+        );
+
+        let _ = fs::remove_dir_all(&data_dir);
     }
 }

@@ -3,6 +3,28 @@ import { DeviceKoLinksDelta } from '../services/api'
 import { enqueueBlockStatePatch, getLiveBlockStateSnapshot } from '../services/liveBusStore'
 
 /**
+ * Optimistically removes blocks, their connected wires, and their auto-generated
+ * group addresses (`!ga.is_custom && ga.origin_block_id`) without touching `prev.devices`.
+ */
+export function removeBlocksOptimistically(
+  prev: Project,
+  blockIds: string[],
+): Project {
+  if (blockIds.length === 0) return prev
+  const idSet = new Set(blockIds)
+  return {
+    ...prev,
+    blocks: prev.blocks.filter((b) => !idSet.has(b.id)),
+    connections: prev.connections.filter(
+      (c) => !idSet.has(c.from_node_id) && !idSet.has(c.to_node_id),
+    ),
+    group_addresses: prev.group_addresses.filter(
+      (ga) => ga.is_custom || !ga.origin_block_id || !idSet.has(ga.origin_block_id),
+    ),
+  }
+}
+
+/**
  * Merges a server slim delta of device KO links into the existing device list
  * without cloning devices or communication objects that did not change.
  */

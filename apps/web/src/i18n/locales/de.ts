@@ -1567,6 +1567,8 @@ export const de: Translations = {
     connectingBackend: 'KoNfiX Backend verbinden... (Versuch {attempt}/{max})',
     backendUnreachable: 'Backend nicht erreichbar. Stelle sicher, dass der KoNfiX-Daemon läuft (cargo run in crates/knx-core).',
     errLoadProjectFile: 'Fehler beim Laden der Projektdatei: {error}',
+    errDeleteBlocks: 'Fehler beim Löschen der Bausteine: {error}',
+    errSaveProject: 'Fehler beim Speichern des Projekts: {error}',
     engineLoading: 'KoNfiX Engine wird geladen...',
     connectionErrorTitle: 'Verbindungsfehler',
     retryBtn: 'Erneut versuchen',

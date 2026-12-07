@@ -16,6 +16,7 @@ import {
   updateProject,
   patchNodePositions,
   addProjectBlock,
+  deleteProjectBlocks,
   updateDevicePosition,
   triggerAutoRoute,
   simulateAction,
@@ -30,7 +31,11 @@ import {
 } from './services/api'
 import { useBusConnection, subscribeTelegram } from './services/useBusMonitor'
 import { setLiveBlockStateImmediate, getLiveBlockStateSnapshot } from './services/liveBusStore'
-import { applyDeviceKoLinks, syncLiveBlocksFromTelegram } from './utils/projectLiveSync'
+import {
+  applyDeviceKoLinks,
+  removeBlocksOptimistically,
+  syncLiveBlocksFromTelegram,
+} from './utils/projectLiveSync'
 import { Header } from './components/layout/Header'
 import { RoomTabBar } from './components/layout/RoomTabBar'
 import { LeftSidebar } from './components/sidebar/LeftSidebar'
@@ -162,7 +167,7 @@ export function App() {
   const pendingPositionsRef = React.useRef<Map<string, { x: number; y: number }>>(new Map())
   const posSaveTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const flushPendingPositions = useCallback(async () => {
+  const flushPendingPositions = useCallback(async (rethrow = false) => {
     if (pendingPositionsRef.current.size === 0) return
     const batch = Array.from(pendingPositionsRef.current.entries()).map(([id, pos]) => ({
       id,
@@ -173,7 +178,13 @@ export function App() {
     try {
       await patchNodePositions(batch)
     } catch (err) {
+      for (const item of batch) {
+        if (!pendingPositionsRef.current.has(item.id)) {
+          pendingPositionsRef.current.set(item.id, { x: item.x, y: item.y })
+        }
+      }
       console.error('Failed to patch node positions:', err)
+      if (rethrow) throw err
     }
   }, [])
 
@@ -332,7 +343,6 @@ export function App() {
     if (posSaveTimeoutRef.current) {
       clearTimeout(posSaveTimeoutRef.current)
       posSaveTimeoutRef.current = null
-      pendingPositionsRef.current.clear()
     }
     if (viewSaveTimeoutRef.current) {
       clearTimeout(viewSaveTimeoutRef.current)
@@ -340,10 +350,11 @@ export function App() {
     }
     try {
       setIsSaving(true)
-      // 1. Sync full in-memory client state to backend & save project to disk
-      await updateProject(project)
-      await saveStorageProject(project.name, project)
-      // 2. Persist view state including portals & viewports
+      // 1. Flush any queued node positions via delta endpoint
+      await flushPendingPositions(true)
+      // 2. Persist current backend project snapshot to disk without re-uploading full JSON
+      await saveStorageProject(project.name)
+      // 3. Persist view state including portals & viewports
       await saveStorageView(
         {
           active_workspace: activeWorkspace,
@@ -359,10 +370,16 @@ export function App() {
       setLastSavedTime(timeStr)
     } catch (err) {
       console.error('Failed to save project:', err)
+      dialog.toast(
+        t('app.errSaveProject', {
+          error: err instanceof Error ? err.message : String(err),
+        }),
+        'error'
+      )
     } finally {
       setIsSaving(false)
     }
-  }, [project, activeWorkspace, selectedRoomId, selectedBlockId])
+  }, [project, activeWorkspace, selectedRoomId, selectedBlockId, flushPendingPositions, dialog, t])
 
   // Clear pending auto-save timers on unmount
   useEffect(() => {
@@ -631,33 +648,76 @@ export function App() {
     [project, selectedRoomId]
   )
 
-  // Delete block
-  // Delete block(s)
+  // Delete block(s) with instant optimistic update & delta API
   const handleDeleteBlocks = useCallback(
     async (blockIds: string[]) => {
-      if (!project || blockIds.length === 0) return
-      const idSet = new Set(blockIds)
-      const updatedProject: Project = {
-        ...project,
-        blocks: project.blocks.filter((b) => !idSet.has(b.id)),
-        connections: project.connections.filter(
-          (c) => !idSet.has(c.from_node_id) && !idSet.has(c.to_node_id)
-        ),
-        group_addresses: project.group_addresses.filter(
-          (ga) => !ga.origin_block_id || !idSet.has(ga.origin_block_id)
-        ),
+      const previousProject = projectRef.current ?? project
+      if (!previousProject || blockIds.length === 0) return
+
+      const uniqueIds = Array.from(new Set(blockIds))
+      const idSet = new Set(uniqueIds)
+      const removedBlocks = previousProject.blocks.filter((b) => idSet.has(b.id))
+      const removedConnections = previousProject.connections.filter(
+        (c) => idSet.has(c.from_node_id) || idSet.has(c.to_node_id)
+      )
+      const removedGas = previousProject.group_addresses.filter(
+        (ga) => !ga.is_custom && ga.origin_block_id && idSet.has(ga.origin_block_id)
+      )
+
+      const prevSelectedBlockId = selectedBlockId
+      const didClearSelection = Boolean(prevSelectedBlockId && idSet.has(prevSelectedBlockId))
+
+      let optimisticNext: Project | null = null
+      setProject((prev) => {
+        if (!prev) return prev
+        const next = removeBlocksOptimistically(prev, uniqueIds)
+        optimisticNext = next
+        projectRef.current = next
+        return next
+      })
+      if (didClearSelection) {
+        setSelectedBlockId(null)
       }
+
       try {
-        const saved = await updateProject(updatedProject)
-        setProject(saved)
-        if (selectedBlockId && idSet.has(selectedBlockId)) {
-          setSelectedBlockId(null)
-        }
+        await deleteProjectBlocks(uniqueIds)
       } catch (err) {
         console.error('Failed to delete block(s):', err)
+        setProject((curr) => {
+          if (!curr || curr === optimisticNext) {
+            projectRef.current = previousProject
+            return previousProject
+          }
+          const existingBlockIds = new Set(curr.blocks.map((b) => b.id))
+          const existingConnIds = new Set(curr.connections.map((c) => c.id))
+          const existingGaIds = new Set(curr.group_addresses.map((g) => g.id))
+          const restored: Project = {
+            ...curr,
+            blocks: [...curr.blocks, ...removedBlocks.filter((b) => !existingBlockIds.has(b.id))],
+            connections: [
+              ...curr.connections,
+              ...removedConnections.filter((c) => !existingConnIds.has(c.id)),
+            ],
+            group_addresses: [
+              ...curr.group_addresses,
+              ...removedGas.filter((g) => !existingGaIds.has(g.id)),
+            ],
+          }
+          projectRef.current = restored
+          return restored
+        })
+        if (didClearSelection && prevSelectedBlockId) {
+          setSelectedBlockId((curr) => (curr === null ? prevSelectedBlockId : curr))
+        }
+        dialog.toast(
+          t('app.errDeleteBlocks', {
+            error: err instanceof Error ? err.message : String(err),
+          }),
+          'error'
+        )
       }
     },
-    [project, selectedBlockId]
+    [project, selectedBlockId, dialog, t]
   )
 
   const handleDeleteBlock = useCallback(

@@ -1573,6 +1573,8 @@ export interface Translations {
     connectingBackend: string
     backendUnreachable: string
     errLoadProjectFile: string
+    errDeleteBlocks: string
+    errSaveProject: string
     engineLoading: string
     connectionErrorTitle: string
     retryBtn: string
